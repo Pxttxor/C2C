@@ -52,13 +52,18 @@ const go = (page, text, cls = '') => `<button class="${cls}" data-act="page" dat
 const chip = (text, tone = '') => `<span class="chip ${tone}">${text}</span>`;
 const row = (title, sub, end = '') => `<li><div><b>${title}</b><span>${sub}</span></div>${end}</li>`;
 const empty = (text) => `<p class="empty">${text}</p>`;
+const bits = (...parts) => parts.filter(Boolean).map((x) => `<span class="bit">${x}</span>`).join(' '); // ข้อมูลหลายชิ้นในบรรทัดเดียว เว้นระยะแทนจุลภาค
+const stats = (items) => `<dl class="stats">${items.map(([label, n, tone]) => `<div class="${n && tone ? tone : ''}"><dt>${label}</dt><dd>${n}</dd></div>`).join('')}</dl>`;
+const dayTile = (iso) => { const [d, m] = date(iso).split(' '); return `<time class="day" datetime="${iso}"><b>${d}</b>${m}</time>`; };
+const agenda = (items) => `<ul class="list agenda">${items.map(([d, title, text]) => `<li>${dayTile(d)}<div><b>${title}</b><span>${text}</span></div></li>`).join('')}</ul>`;
+const away = (iso) => { const n = L.daysBetween(db.today, iso); return n === 0 ? 'วันนี้' : n === 1 ? 'พรุ่งนี้' : `อีก ${n} วัน`; };
 
 function when(p) {
   const n = daysLeft(p);
   return L.passed(p) ? 'ผ่านทดลองงานแล้ว' : n > 0 ? `เริ่มงานอีก ${n} วัน` : `วันที่ ${1 - n} จาก ${L.PROBATION_DAYS}`;
 }
 function due(t) {
-  if (t.doneOn) return `<span class="good">เสร็จ ${date(t.doneOn)}${t.note ? ` (${esc(t.note)})` : ''}</span>`;
+  if (t.doneOn) return `<span class="good">เสร็จ ${date(t.doneOn)}${t.note ? ` ${esc(t.note)}` : ''}</span>`;
   const n = L.daysBetween(db.today, t.due);
   return n < 0 ? `<span class="bad">เลยกำหนด ${-n} วัน</span>` : n === 0 ? 'ครบกำหนดวันนี้' : `กำหนด ${date(t.due)}`;
 }
@@ -107,12 +112,33 @@ function announce(p) {
 // ---------- เข้าสู่ระบบ ----------
 function login() {
   const account = (id, name, sub) => `<button data-act="login" data-user="${id}">${avatar(name)}<span><b>${esc(name)}</b><span>${esc(sub)}</span></span></button>`;
-  return `<div class="login"><div class="sky" aria-hidden="true"></div><img class="town" src="img/town.webp" alt=""><p class="horizon">ยินดีต้อนรับ<br>สู่บ้านหลังใหม่</p>
+  return `<div class="login"><div class="sky" aria-hidden="true"></div><img class="town" src="img/town.webp" alt=""><p class="horizon">ยินดีต้อนรับ<br>สู่บ้านหลังใหม่</p><button class="gold cue" data-act="more">ดูว่าระบบช่วยอะไรได้บ้าง</button>
     <img class="brand" src="logo.svg" alt="SUPALAI" width="190" height="43">
-    <main class="signin"><h1>เข้าสู่ระบบ</h1><p>เลือกบัญชีของคุณ</p>
+    <main class="signin"><h1>เข้าสู่ระบบ</h1><p>เลือกชื่อ เพื่อดูระบบในมุมของคนนั้น</p>
       <div class="accounts"><h2>พนักงานใหม่</h2>${db.people.map((p) => account(p.id, p.name, p.position)).join('')}
       <h2>ทีมงาน</h2>${Object.entries(STAFF).map(([k, [n, r]]) => account(k, n, L.MANAGERS[k] ? `${r}, ${L.MANAGERS[k].department}` : r)).join('')}</div>
-      <small>แนวคิดของนักศึกษา ใช้ข้อมูลสมมติ ไม่ใช่ระบบทางการของ<span class="nb">ศุภาลัย</span></small></main></div>`;
+      <small>แนวคิดของนักศึกษา ใช้ข้อมูลสมมติ ไม่ใช่ระบบทางการของ<span class="nb">ศุภาลัย</span></small></main></div>${landing()}`;
+}
+const HELPS = [
+  ['home', 'รู้ว่าต้องทำอะไรต่อ', 'เปิดมาก็เห็นเรื่องที่รอคุณ พร้อมวันครบกำหนด'],
+  ['review', 'รู้ว่างานค้างอยู่ที่ใคร', 'HR เห็นงานเลยกำหนดของทุกฝ่าย และกดเตือนได้ทันที'],
+  ['chat', 'มีคนให้ถามตั้งแต่ก่อนวันแรก', 'คุยกับ Buddy และ HR ได้ในห้องเดียวกัน'],
+  ['day1', 'เช็กของได้ก่อนถึงวันแรก', 'ดูได้ว่าโน้ตบุ๊ก บัตรพนักงาน และโต๊ะพร้อมหรือยัง'],
+];
+const PATH = [
+  ['14 วันก่อนเริ่มงาน', 'เซ็นสัญญาและส่งเอกสารจากที่บ้าน'], ['7 วันก่อนเริ่มงาน', 'ทีมเตรียมเครื่อง บัญชี และโต๊ะ ส่วน Buddy ทักมาก่อน'],
+  ['วันแรก', 'มี Buddy มารับ ได้เจอทีม และรู้แผนทั้งวัน'], ['เดือนแรก', 'เรียนบทสั้น 4 บท แล้วคุยกับหัวหน้างาน'], ['วันที่ 119', 'หัวหน้างานยืนยันผล บ้านเสร็จพร้อมเข้าอยู่'],
+];
+const ROLES = [
+  ['พนักงานใหม่', 'เซ็นสัญญา ส่งเอกสาร และถามเรื่องที่ไม่แน่ใจ'], ['HR', 'ดูแลทุกคนจากหน้าเดียว และรู้ทันทีเมื่อมีงานช้า'], ['IT', 'รู้ล่วงหน้าว่าต้องเตรียมเครื่องและบัญชีให้ใคร'],
+  ['ธุรการ', 'เตรียมบัตรและโต๊ะให้ทันวันแรก'], ['เงินเดือน', 'รู้ว่าต้องตั้งข้อมูลเงินเดือนให้ใคร ก่อนวันไหน'], ['Buddy', 'ทักน้องใหม่ก่อนวันแรก และตอบคำถามได้เลย'], ['หัวหน้างาน', 'เตรียมแผนสัปดาห์แรก และประเมินเมื่อถึงเวลา'],
+];
+// ส่วนแนะนำระบบ อยู่ใต้หน้าเข้าสู่ระบบ
+function landing() {
+  return `<div class="landing" id="more"><section class="wrap intro"><div><h2>ได้งานแล้ว<br>ยังมีอีกหลายเรื่องให้เตรียม</h2><p>ระบบพาพนักงานใหม่ไปทีละขั้น จนผ่านทดลองงาน ทุกฝ่ายเห็นตรงกันว่าอะไรเสร็จแล้ว และกำลังรอใคร</p></div>
+      <ul>${HELPS.map(([i, a, b]) => `<li>${svg(NAV_ICONS[i])}<div><b>${a}</b><p>${b}</p></div></li>`).join('')}</ul></section>
+    <section class="path"><div class="wrap"><h2>บ้านเสร็จทีละส่วน ตามงานที่ทำเสร็จจริง</h2><ol>${L.STAGES.map((s, i) => `<li>${House.html(L.STAGES.map((_, j) => (j <= i ? 1 : 0)))}<span>${PATH[i][0]}</span><b>${s.title}</b><p>${PATH[i][1]}</p></li>`).join('')}</ol></div></section>
+    <section class="wrap roles"><h2>เปิดมาแล้วเจองานของตัวเอง</h2><ul>${ROLES.map(([a, b]) => `<li><b>${a}</b><p>${b}</p></li>`).join('')}</ul><button class="gold" data-act="top">เลือกบัญชีเพื่อเริ่ม</button></section></div>`;
 }
 
 // ---------- พนักงานใหม่ ----------
@@ -126,17 +152,36 @@ function todos(p) {
   ].filter(Boolean);
 }
 
+const benefitDates = (p) => { const end = L.addDays(p.startDate, L.PROBATION_DAYS - 1); return [['ประกันสังคม', p.startDate], ['เงินเดือนรอบแรก', `${p.startDate.slice(0, 7)}-28`], ['ประกันกลุ่ม', end], ['กองทุนสำรองเลี้ยงชีพ', end], ['ลาพักร้อน', L.addDays(p.startDate, 365)]]; };
+const benefitRows = (list) => `<ul class="list">${list.map(([x, d]) => row(x, date(d), d <= db.today ? chip('ใช้ได้แล้ว', 'ok') : chip(`อีก ${L.daysBetween(db.today, d)} วัน`))).join('')}</ul>`;
+const ABOUT = ['เรื่องไหนควรถามใคร', 'เงินเข้าทางไหน สวัสดิการเริ่มเมื่อไร', 'ลาป่วย ลากิจ หรือมาสาย ต้องบอกใคร', 'ดูแลรหัสผ่านและข้อมูลลูกค้าอย่างไร'];
+// ส่วนล่างของหน้าแรก: วันสำคัญ คนที่ช่วยได้ บทเรียน สวัสดิการ
+function hireMore(p) {
+  const at = (key, title, text) => { const t = task(p, key); return !t.doneOn && t.due >= db.today && [t.due, title, text]; };
+  const dates = [at('contract', 'วันสุดท้ายที่เซ็นสัญญาได้', 'วาดลายเซ็นหรือพิมพ์ชื่อก็ได้'), at('docs', 'วันสุดท้ายที่ส่งเอกสาร', 'ทยอยส่งทีละไฟล์ได้'),
+    p.startDate >= db.today && [p.startDate, 'วันแรกของการทำงาน', 'เจอกัน 8.30 น. ที่ล็อบบี้'], at('learn', 'เรียนบทสั้นให้ครบ 4 บท', 'เรียนตอนไหนก็ได้ก่อนวันนี้'),
+    at('month', 'คุยกับหัวหน้างาน', 'เล่าได้เลยว่าเดือนแรกเป็นอย่างไร'), at('evaluate', 'ครบกำหนดทดลองงาน', 'หัวหน้างานประเมินจาก 4 เรื่องที่บอกไว้ล่วงหน้า')].filter(Boolean).sort((a, b) => a[0].localeCompare(b[0])).slice(0, 4);
+  const past = [['contract', 'เซ็นสัญญา'], ['orient', 'เริ่มงานวันแรก'], ['learn', 'เรียนครบ 4 บท'], ['evaluate', 'ผ่านทดลองงาน']].map(([k, x]) => [task(p, k), x]).filter(([t]) => t.doneOn).map(([t, x]) => [t.doneOn, x, 'เสร็จแล้ว']);
+  const people = [[STAFF.buddy[0], 'Buddy', 'เรื่องทั่วไปในที่ทำงาน'], [boss(p).name, 'หัวหน้างาน', 'งานและเป้าหมาย'], [STAFF.hr[0], 'HR', 'สัญญา เอกสาร และสวัสดิการ']];
+  const learn = task(p, 'learn'), open = daysLeft(p) <= 0;
+  return `<section class="card b-dates"><h2>${dates.length ? 'วันสำคัญของคุณ' : 'เส้นทางที่ผ่านมา'}</h2>${agenda(dates.length ? dates.map(([d, a, b]) => [d, a, bits(away(d), b)]) : past)}</section>
+      <section class="card b-people"><h2>มีเรื่องอะไร ถามใครดี</h2><ul class="list">${people.map(([n, r, x]) => `<li>${avatar(n)}<div><b>${x}</b><span>${bits(n, r)}</span></div></li>`).join('')}</ul></section>
+      <section class="card b-learn"><h2>บทเรียนสั้น ${learn.ticked.length}/${learn.list.length}</h2><ul class="list">${L.LESSONS.map((x, i) => row(x, ABOUT[i], learn.ticked.includes(x) ? chip('จบแล้ว', 'ok') : open ? `<button class="soft" data-act="lesson" data-i="${i}">เริ่มเรียน</button>` : '')).join('')}</ul>${open ? '' : `<p class="note after">เปิดให้เรียนในวันแรก ${date(p.startDate)}</p>`}</section>
+      <section class="card b-ben"><h2>สวัสดิการที่จะได้ใช้</h2>${benefitRows(benefitDates(p).slice(0, 4))}<p class="note after">เป็นวันที่สมมติ จนกว่า HR จะยืนยันนโยบาย</p></section>`;
+}
+
 const hire = {
   home(p) {
     const n = daysLeft(p), todo = todos(p), now = L.currentStage(p, db.today), next = L.pending([p], db.today).map((x) => x.t).find((t) => t.owner !== 'newhire'), prep = p.tasks.filter((t) => t.stage === 1 && t.key !== 'hello');
-    const title = L.passed(p) ? `ยินดีด้วย${first(p)}<br>ผ่านทดลองงานแล้ว` : n > 0 ? `อีก ${n} วัน<br>เจอกันวันแรก` : n === 0 ? `ยินดีต้อนรับ${first(p)}<br>วันนี้วันแรกของคุณ` : `วันที่ ${1 - n}<br>ของคุณกับทีม`;
+    const title = L.passed(p) ? `ยินดีด้วย${first(p)}<br>คุณผ่านแล้ว` : n > 0 ? `อีก ${n} วัน<br>เจอกันวันแรก` : n === 0 ? `ยินดีต้อนรับ${first(p)}<br>วันนี้วันแรกของคุณ` : `วันที่ ${1 - n}<br>ของคุณกับทีม`;
     const last = p.messages.at(-1);
-    const text = todo.length ? `เหลือ ${todo.length} เรื่องที่รอคุณ` : L.passed(p) ? 'บ้านของคุณเสร็จสมบูรณ์ ขอบคุณที่มาเป็นทีมเดียวกัน' : 'คุณทำครบแล้ว ที่เหลือทีมดูแลให้';
+    const text = todo.length ? `เหลือ ${todo.length} เรื่องที่รอคุณ` : L.passed(p) ? 'ผ่านทดลองงานเรียบร้อย บ้านของคุณพร้อมเข้าอยู่' : 'คุณทำครบแล้ว ที่เหลือทีมดูแลให้';
     return `${stage(p, { title, text, button: todo[0] ? go(todo[0][2], todo[0][3], 'gold') : n >= 0 ? go('day1', 'ดูแผนวันแรก', 'gold') : go('benefits', 'ดูสวัสดิการของฉัน', 'gold') })}
-      <div class="bento"><section class="card b-todo"><h2>สิ่งที่ต้องทำ</h2>${todo.length ? `<ul class="list">${todo.map(([a, b, page, label]) => row(a, b, go(page, label, 'soft'))).join('')}</ul>` : empty('ไม่มีงานค้างของคุณ')}${next ? `<p>ต่อไป <b>${next.title}</b> โดย ${L.OWNERS[next.owner]} ${due(next)}</p>` : ''}</section>
+      <div class="bento"><section class="card b-todo"><h2>สิ่งที่ต้องทำ</h2>${todo.length ? `<ul class="list">${todo.map(([a, b, page, label]) => row(a, b, go(page, label, 'soft'))).join('')}</ul>` : empty('ตอนนี้ไม่มีเรื่องที่ต้องทำ')}${next ? `<p class="after">ขั้นต่อไป <b>${L.OWNERS[next.owner]} ${next.title}</b> ${due(next)}</p>` : ''}</section>
       <section class="card dark b-chat"><h2>${last ? esc(who(last.from, p)[0]) : STAFF.buddy[0]}</h2><p class="quote">${last ? esc(last.text) : 'Buddy ของคุณ ทักไปคุยก่อนได้เลย'}</p>${go('chat', last ? 'ตอบกลับ' : 'ส่งข้อความ', 'gold')}</section>
       <section class="card b-prep"><h2>ทีมเตรียมให้แล้ว ${prep.filter((t) => t.doneOn).length}/${prep.length}</h2><ul class="prep">${prep.map((t) => `<li class="${t.doneOn ? 'ok' : ''}">${svg(t.doneOn ? NAV_ICONS.evaluate : NAV_ICONS.day1)}<b>${t.title}</b><span>${t.doneOn ? 'พร้อมแล้ว' : `${L.OWNERS[t.owner]} กำลังเตรียม`}</span></li>`).join('')}</ul></section>
-      <section class="card sand b-mood"><h2>ช่วงนี้รู้สึกอย่างไร</h2><div class="moods">${L.MOODS.map((m, i) => `<button data-act="mood" data-stage="${now}" data-mood="${i}" aria-pressed="${p.moods[now] === i}">${face(i)}${m}</button>`).join('')}</div><p class="note">ไม่ตอบก็ได้ HR จะเห็นคำตอบ เพื่อช่วยดูแลคุณ</p></section></div>`;
+      <section class="card sand b-mood"><h2>ช่วงนี้รู้สึกอย่างไร</h2><div class="moods">${L.MOODS.map((m, i) => `<button data-act="mood" data-stage="${now}" data-mood="${i}" aria-pressed="${p.moods[now] === i}">${face(i)}${m}</button>`).join('')}</div><p class="note">ไม่ตอบก็ได้ HR จะเห็นคำตอบ เพื่อช่วยดูแลคุณ</p></section>
+      ${hireMore(p)}</div>`;
   },
   docs(p) {
     const c = task(p, 'contract'), d = task(p, 'docs');
@@ -167,10 +212,8 @@ const hire = {
     return `<h1>บทเรียน ${t.ticked.length}/${t.list.length}</h1><p class="lead">บทละไม่กี่นาที เรียนตอนไหนก็ได้ภายใน ${date(t.due)}</p><div class="tiles">${L.LESSONS.map((x, i) => `<button data-act="lesson" data-i="${i}"><b>${x}</b>${t.ticked.includes(x) ? chip('จบแล้ว', 'ok') : chip('เริ่มเรียน', 'wait')}</button>`).join('')}</div>`;
   },
   benefits(p) {
-    const end = L.addDays(p.startDate, L.PROBATION_DAYS - 1);
-    const list = [['ประกันสังคม', p.startDate], ['เงินเดือนรอบแรก', `${p.startDate.slice(0, 7)}-28`], ['ประกันกลุ่ม', end], ['กองทุนสำรองเลี้ยงชีพ', end], ['ลาพักร้อน', L.addDays(p.startDate, 365)]];
-    return `<h1>สวัสดิการของฉัน</h1><p class="lead">วันที่คำนวณจากวันเริ่มงานของคุณ เป็นตัวเลขสมมติจนกว่า HR จะยืนยันนโยบาย</p>
-      <section class="card"><ul class="list">${list.map(([x, d]) => row(x, date(d), d <= db.today ? chip('ใช้ได้แล้ว', 'ok') : chip(`อีก ${L.daysBetween(db.today, d)} วัน`))).join('')}</ul></section>`;
+    return `<h1>สวัสดิการของฉัน</h1><p class="lead">นับจากวันเริ่มงานของคุณ เป็นวันที่สมมติ จนกว่า HR จะยืนยันนโยบาย</p>
+      <section class="card">${benefitRows(benefitDates(p))}</section>`;
   },
   chat: (p) => {
     const laptop = task(p, 'laptop');
@@ -200,16 +243,46 @@ function hrHome() {
   const all = L.pending(db.people, db.today), late = all.filter((x) => x.late), todo = all.filter((x) => x.t.due <= db.today);
   const worried = db.people.filter((p) => L.latestMood(p) === 0 && !L.passed(p));
   const act = ({ p, t }) => (t.key === 'verify' ? go('review', 'ตรวจเอกสาร', 'soft') : t.owner === 'hr' ? doneForm(p, t) : t.nudged ? chip('เตือนแล้ว') : `<button class="soft" data-act="nudge" data-id="${p.id}" data-key="${t.key}">เตือน${/^[A-Z]/.test(L.OWNERS[t.owner]) ? ' ' : ''}${L.OWNERS[t.owner]}</button>`);
-  return `<div class="head"><div><h1>${late.length ? `${late[0].t.title.replace('เตรียม', '')}ของ${first(late[0].p)}เลยกำหนด ${L.daysBetween(late[0].t.due, db.today)} วัน` : 'ทุกคนไปตามแผน'}</h1><p class="lead">พนักงานใหม่ ${db.people.length} คน${worried.length ? ` ${worried.map(first).join(' และ ')}บอกว่ากำลังกังวล` : ''}</p></div>${go('add', 'เพิ่มพนักงานใหม่', 'gold')}</div>
+  return `<div class="head"><div><h1>${late.length ? `${late[0].t.title.replace('เตรียม', '')}ของ${first(late[0].p)}เลยกำหนด ${L.daysBetween(late[0].t.due, db.today)} วัน` : 'ทุกคนเป็นไปตามแผน'}</h1><p class="lead">พนักงานใหม่ ${db.people.length} คน${worried.length ? ` ${worried.map(first).join(' และ ')}บอกว่ากำลังกังวล` : ''}</p></div>${go('add', 'เพิ่มพนักงานใหม่', 'gold')}</div>
     ${person(L.PALM.id) ? '' : `<section class="incoming">${avatar(L.PALM.name)}<div><b>Manpower ส่งพนักงานใหม่มา 1 คน</b><span>${L.PALM.name}, ${L.PALM.position}, เริ่มงาน ${date(L.PALM.startDate)}</span></div><button class="gold" data-act="accept">รับเข้าระบบ</button></section>`}
-    <section class="street" aria-label="พนักงานใหม่ทุกคน">${db.people.map((p) => { const l = lateTasks(p).length; return `<button data-act="open" data-id="${p.id}">${homeOf(p)}<span class="plate"><b>${esc(p.name)}</b><span>${when(p)}</span>${segments(p)}${l ? chip(`เลยกำหนด ${l} งาน`, 'late') : L.latestMood(p) === 0 ? chip('กำลังกังวล', 'wait') : ''}</span></button>`; }).join('')}</section>
-    <section class="card"><h2>ต้องตามวันนี้</h2>${todo.length ? `<ul class="list">${todo.map((x) => row(x.t.title, `${esc(x.p.name)}, รอ${/^[A-Z]/.test(L.OWNERS[x.t.owner]) ? ' ' : ''}${L.OWNERS[x.t.owner]}, ${due(x.t)}`, act(x))).join('')}</ul>` : empty('วันนี้ไม่มีงานที่ต้องตาม')}</section>`;
+    <section class="street" aria-label="พนักงานใหม่ทุกคน">${db.people.map((p) => { const l = lateTasks(p).length; return `<button data-act="open" data-id="${p.id}">${homeOf(p)}<span class="plate"><b>${esc(p.name)}</b><span>${when(p)}</span>${segments(p)}${l ? chip(`เลยกำหนด ${l} งาน`, 'late') : L.latestMood(p) === 0 && !L.passed(p) ? chip('กำลังกังวล', 'wait') : ''}</span></button>`; }).join('')}</section>
+    <section class="card"><h2>ต้องตามวันนี้</h2>${todo.length ? `<ul class="list">${todo.map((x) => row(x.t.title, bits(esc(x.p.name), `รอ${/^[A-Z]/.test(L.OWNERS[x.t.owner]) ? ' ' : ''}${L.OWNERS[x.t.owner]}`, due(x.t)), act(x))).join('')}</ul>` : empty('วันนี้ไม่มีงานที่ต้องตาม')}</section>
+    ${hrMore(all)}`;
+}
+const FILTERS = { all: 'ทุกคน', before: 'ยังไม่เริ่มงาน', trial: 'กำลังทดลองงาน', late: 'มีงานเลยกำหนด', passed: 'ผ่านทดลองงานแล้ว' };
+const phase = (p) => (L.passed(p) ? 'passed' : daysLeft(p) > 0 ? 'before' : 'trial');
+// ส่วนล่างของภาพรวม: ตัวเลข ปฏิทิน งานแยกตามฝ่าย และรายชื่อที่ค้นหาได้
+function hrMore(all) {
+  const count = (x) => db.people.filter((p) => phase(p) === x).length;
+  const files = db.people.reduce((a, p) => a + L.DOCS.filter((d) => L.docState(p, d) === 'sent').length, 0);
+  const owners = Object.entries(L.OWNERS).map(([k, name]) => { const mine = all.filter((x) => x.t.owner === k); return [name, mine.length, mine.filter((x) => x.late).length, mine[0]]; }).sort((a, b) => b[2] - a[2] || b[1] - a[1]);
+  return `${stats([['รอเริ่มงาน', count('before')], ['กำลังทดลองงาน', count('trial')], ['งานเลยกำหนด', all.filter((x) => x.late).length, 'late'], ['ไฟล์รอตรวจ', files, 'wait']])}
+    <div class="grid"><section class="card"><h2>4 สัปดาห์ข้างหน้า</h2>${calendar()}</section>
+    <section class="card"><h2>งานที่เหลือของแต่ละฝ่าย</h2><ul class="list tight">${owners.map(([name, n, late, next]) => row(name, n ? bits(next.t.title, first(next.p)) : 'ไม่มีงานเหลือ', `${late ? chip(`ช้า ${late}`, 'late') : ''}<strong class="count">${n}</strong>`)).join('')}</ul></section></div>
+    <section class="card people-list"><h2>พนักงานใหม่ทุกคน</h2><form class="find" data-form="find" role="search"><label>ค้นหา<input type="search" name="q" autocomplete="off" placeholder="ชื่อ ตำแหน่ง หรือฝ่าย"></label><label>แสดง<select name="show">${Object.entries(FILTERS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></form>
+      <ul class="list">${db.people.map((p) => { const late = lateTasks(p).length; return `<li data-find="${esc(`${p.name} ${p.position} ${boss(p).department}`.toLowerCase())}" data-tags="${phase(p)}${late ? ' late' : ''}">${avatar(p.name)}<div><b>${esc(p.name)}</b><span>${bits(esc(p.position), boss(p).department, when(p))}</span></div>${late ? chip(`เลยกำหนด ${late} งาน`, 'late') : ''}<span class="done-of">เสร็จ ${p.tasks.filter((t) => t.doneOn).length}/${p.tasks.length} งาน</span><button class="soft" data-act="open" data-id="${p.id}" aria-label="ดูรายละเอียดของ${first(p)}">ดูรายละเอียด</button></li>`; }).join('')}</ul><p class="empty none" role="status" hidden>ไม่พบใครตรงกับที่ค้นหา ลองพิมพ์สั้นลง หรือเลือกแสดงทุกคน</p></section>`;
+}
+// กรองโดยซ่อนแถว ไม่วาดหน้าใหม่ จึงพิมพ์ต่อได้ลื่น
+function applyFind() {
+  const f = document.querySelector('.find'); if (!f) return;
+  const q = f.elements.q.value.trim().toLowerCase(), show = f.elements.show.value;
+  const rows = [...document.querySelectorAll('[data-find]')];
+  rows.forEach((el) => { el.hidden = !(el.dataset.find.includes(q) && (show === 'all' || el.dataset.tags.split(' ').includes(show))); });
+  document.querySelector('.none').hidden = rows.some((el) => !el.hidden);
+}
+function calendar() {
+  const from = L.addDays(db.today, -new Date(db.today).getUTCDay()), days = Array.from({ length: 28 }, (_, i) => L.addDays(from, i));
+  const own = (p, key, title, text) => { const t = task(p, key); return t.doneOn ? [] : [[t.due, title, text]]; };
+  const events = db.people.flatMap((p) => [...own(p, 'verify', `ตรวจเอกสารของ${first(p)}ให้เสร็จ`, 'งานของ HR'), ...own(p, 'month', `${first(p)}คุยติดตามผลเดือนแรก`, `กับ${boss(p).name}`), [p.startDate, `${first(p)}เริ่มงานวันแรก`, `${esc(p.position)}`], ...own(p, 'evaluate', `${first(p)}ครบกำหนดทดลองงาน`, `${boss(p).name} เป็นคนประเมิน`)])
+    .filter(([d]) => d >= db.today && d <= days[27]).sort((a, b) => a[0].localeCompare(b[0])).slice(0, 5);
+  const has = new Set(events.map(([d]) => d));
+  return `<div class="cal" aria-hidden="true">${['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'].map((x) => `<b>${x}</b>`).join('')}${days.map((d) => `<i class="${has.has(d) ? 'has' : ''} ${d === db.today ? 'now' : ''} ${d < db.today ? 'past' : ''}">${Number(d.slice(8))}</i>`).join('')}</div>${events.length ? agenda(events.map(([d, a, b]) => [d, a, bits(away(d), b)])) : empty('ช่วงนี้ยังไม่มีวันสำคัญ')}`;
 }
 
 function hrPerson(p) {
   return `<button class="back" data-act="page" data-page="home">กลับไปภาพรวม</button>
     ${stage(p, { title: esc(p.name), text: `${esc(p.position)}, ${boss(p).department}<br>หัวหน้างาน ${boss(p).name}<br>เริ่มงาน ${date(p.startDate)}, ${when(p)}`, button: `<button class="gold" data-act="chatWith" data-id="${p.id}">ส่งข้อความ</button>` })}
-    <div class="grid wide"><div>${L.STAGES.map((s, i) => `<section class="card"><h2>${s.title}</h2><ul class="list">${p.tasks.filter((t) => t.stage === i).map((t) => row(t.title, `${L.OWNERS[t.owner]}, ${due(t)}`, t.owner === 'hr' && !t.doneOn ? (t.key === 'verify' ? go('review', 'ตรวจเอกสาร', 'soft') : doneForm(p, t)) : t.doneOn ? chip('เสร็จ', 'ok') : '')).join('')}</ul></section>`).join('')}</div>
+    <div class="grid wide"><div>${L.STAGES.map((s, i) => `<section class="card"><h2>${s.title}</h2><ul class="list">${p.tasks.filter((t) => t.stage === i).map((t) => row(t.title, bits(L.OWNERS[t.owner], due(t)), t.owner === 'hr' && !t.doneOn ? (t.key === 'verify' ? go('review', 'ตรวจเอกสาร', 'soft') : doneForm(p, t)) : t.doneOn ? chip('เสร็จ', 'ok') : '')).join('')}</ul></section>`).join('')}</div>
     <div><section class="card"><h2>ความรู้สึกแต่ละช่วง</h2><ul class="list">${L.STAGES.map((s, i) => row(s.name, p.moods[i] === undefined ? 'ยังไม่ตอบ' : L.MOODS[p.moods[i]], p.moods[i] === undefined ? '' : `<span class="mood m${p.moods[i]}">${face(p.moods[i])}</span>`)).join('')}</ul></section>
     ${p.signature ? `<section class="card"><h2>ลายเซ็นในสัญญา</h2>${signature(p)}</section>` : ''}
     <section class="card"><h2>เลื่อนวันเริ่มงาน</h2>${daysLeft(p) > 0 ? `<form data-form="move" data-id="${p.id}"><label>วันเริ่มงานใหม่<input type="date" name="date" value="${p.startDate}" min="${L.addDays(db.today, 1)}" required></label><button class="soft">เลื่อนวัน</button></form><p class="note">งานที่ยังไม่เสร็จขยับตามให้เอง</p>` : empty('เริ่มงานแล้ว จึงเลื่อนไม่ได้')}</section></div></div>`;
@@ -238,12 +311,26 @@ function doneForm(p, t) {
 }
 function team() {
   const list = L.pending(db.people, db.today).filter((x) => x.t.owner === me.user);
-  const now = list.filter((x) => x.t.due <= db.today || x.t.nudged), later = list.filter((x) => !now.includes(x));
-  const done = db.people.flatMap((p) => p.tasks.filter((t) => t.owner === me.user && t.doneOn).map((t) => ({ p, t }))).sort((a, b) => b.t.doneOn.localeCompare(a.t.doneOn)).slice(0, 5);
-  const rows = (xs) => `<ul class="list">${xs.map(({ p, t }) => row(`${t.title}ให้${first(p)}`, `${when(p)}, ${due(t)}${t.nudged ? ' <span class="bad">HR ขอให้รีบ</span>' : ''}`, doneForm(p, t))).join('')}</ul>`;
+  const now = list.filter((x) => x.t.due <= db.today || x.t.nudged), later = list.filter((x) => !now.includes(x)), week = L.addDays(db.today, 7);
+  const soon = later.filter((x) => x.t.due <= week), far = later.filter((x) => x.t.due > week), coming = db.people.filter((p) => daysLeft(p) > 0);
+  const rows = (xs) => `<ul class="list">${xs.map(({ p, t }) => row(`${t.title}ให้${first(p)}`, bits(when(p), due(t), t.nudged && '<span class="bad">HR ขอให้รีบ</span>'), doneForm(p, t))).join('')}</ul>`;
   return `<h1>${now.length ? `มี ${now.length} งานที่ต้องทำตอนนี้` : 'วันนี้ไม่มีงานค้าง'}</h1>
-    ${now.length ? `<section class="card strong"><h2>ทำก่อน</h2>${rows(now)}</section>` : ''}<section class="card"><h2>งานถัดไป</h2>${later.length ? rows(later) : empty('ยังไม่มีงานถัดไป')}</section>
-    <section class="card"><h2>เพิ่งเสร็จ</h2>${done.length ? `<ul class="list">${done.map(({ p, t }) => row(`${t.title}ให้${first(p)}`, due(t), t.doneOn === db.today && t.key !== 'hello' ? `<button class="soft" data-act="reopen" data-id="${p.id}" data-key="${t.key}">ยกเลิก</button>` : '')).join('')}</ul>` : empty('ยังไม่มี')}</section>`;
+    ${workStats(list, me.user)}
+    ${now.length ? `<section class="card strong"><h2>ทำก่อน</h2>${rows(now)}</section>` : ''}
+    <div class="grid wide"><div><section class="card"><h2>ภายใน 7 วันนี้</h2>${soon.length ? rows(soon) : empty('7 วันนี้ไม่มีงานเพิ่ม')}</section>
+      ${far.length ? `<section class="card"><h2>หลังจากนั้น</h2>${rows(far)}</section>` : ''}</div>
+    <div><section class="card"><h2>คนที่กำลังจะมา</h2>${coming.length ? `<ul class="list">${coming.map((p) => { const mine = p.tasks.filter((t) => t.owner === me.user && t.stage < 2); return `<li>${avatar(p.name)}<div><b>${esc(p.name)}</b><span>${bits(esc(p.position), when(p))}</span></div>${mine.every((t) => t.doneOn) ? chip('เตรียมครบแล้ว', 'ok') : chip(`เตรียมแล้ว ${mine.filter((t) => t.doneOn).length}/${mine.length}`, 'wait')}</li>`; }).join('')}</ul>` : empty('ยังไม่มีใครรอเริ่มงาน')}</section>
+      ${history(db.people, me.user)}</div></div>`;
+}
+function workStats(list, owner) {
+  const people = owner === 'manager' ? myTeam() : db.people;
+  return stats([['เลยกำหนด', list.filter((x) => x.late).length, 'late'], ['ครบกำหนดวันนี้', list.filter((x) => x.t.due === db.today).length, 'wait'], ['งานที่เหลือ', list.length], ['ทำเสร็จแล้ว', people.flatMap((p) => p.tasks).filter((t) => t.owner === owner && t.doneOn).length]]);
+}
+// งานที่เสร็จแล้ว ใหม่สุดขึ้นก่อน เกิน 4 รายการพับไว้
+function history(people, owner) {
+  const done = people.flatMap((p) => p.tasks.filter((t) => t.owner === owner && t.doneOn).map((t) => ({ p, t }))).sort((a, b) => b.t.doneOn.localeCompare(a.t.doneOn));
+  const list = (xs) => `<ul class="list">${xs.map(({ p, t }) => row(`${t.title}ให้${first(p)}`, due(t), t.doneOn === db.today && !['hello', 'evaluate'].includes(t.key) ? `<button class="soft" data-act="reopen" data-id="${p.id}" data-key="${t.key}">ยกเลิก</button>` : '')).join('')}</ul>`;
+  return `<section class="card"><h2>ทำเสร็จแล้ว</h2>${done.length ? list(done.slice(0, 4)) : empty('งานที่ทำเสร็จจะมาอยู่ตรงนี้')}${done.length > 4 ? `<details><summary>ดูอีก ${done.length - 4} งาน</summary>${list(done.slice(4))}</details>` : ''}</section>`;
 }
 const myTeam = () => db.people.filter((p) => p.managerId === me.user);
 function seats() {
@@ -251,8 +338,8 @@ function seats() {
   return `<section class="card dark"><h2>อัตรากำลัง ${h.filled}/${h.quota}</h2><div class="seats" aria-hidden="true">${Array.from({ length: h.quota }, (_, i) => House.html(i < h.filled ? [1, 1, 1, 1, 1] : [0, 0, 0, 0, 0])).join('')}</div><p class="note">${h.open ? `ว่าง ${h.open} ตำแหน่ง จะนับว่าเต็มเมื่อพนักงานผ่านทดลองงาน` : 'เต็มทุกตำแหน่งแล้ว'}</p></section>`;
 }
 function managerHome() {
-  const people = myTeam();
-  return `<h1>พนักงานใหม่ในทีม ${people.length} คน</h1><p class="lead">${L.MANAGERS[me.user].department}</p><div class="grid wide"><div>${people.map((p) => `<section class="card member">${homeOf(p)}<div><h2>${esc(p.name)}</h2><p>${esc(p.position)}, ${when(p)}</p>${segments(p)}<ul class="list">${p.tasks.filter((t) => t.owner === 'manager' && t.key !== 'evaluate').map((t) => row(t.title, due(t), t.doneOn ? '' : doneForm(p, t))).join('')}</ul></div></section>`).join('') || `<section class="card">${empty('เมื่อ HR เพิ่มพนักงานใหม่ในทีมนี้ ชื่อจะขึ้นที่นี่')}</section>`}</div>${seats()}</div>`;
+  const people = myTeam(), list = L.pending(people, db.today).filter((x) => x.t.owner === 'manager');
+  return `<h1>พนักงานใหม่ในทีม ${people.length} คน</h1><p class="lead">${L.MANAGERS[me.user].department}</p>${workStats(list, 'manager')}<div class="grid wide"><div>${people.map((p) => `<section class="card member">${homeOf(p)}<div><h2>${esc(p.name)}</h2><p>${bits(esc(p.position), when(p))}</p>${segments(p)}${((ts) => (ts.length ? `<ul class="list">${ts.map((t) => row(t.title, due(t), doneForm(p, t))).join('')}</ul>` : (L.passed(p) ? empty('ผ่านทดลองงานแล้ว') : L.canEvaluate(p, db.today) ? go('evaluate', 'ประเมินทดลองงาน') : empty('เตรียมครบแล้ว เหลือประเมินเมื่อถึงเวลา'))))(p.tasks.filter((t) => t.owner === 'manager' && t.key !== 'evaluate' && !t.doneOn))}</div></section>`).join('') || `<section class="card">${empty('เมื่อ HR เพิ่มพนักงานใหม่ในทีมนี้ ชื่อจะขึ้นที่นี่')}</section>`}<div class="grid"><section class="card"><h2>กำหนดที่ใกล้ถึง</h2>${list.length ? agenda(list.slice(0, 4).map(({ p, t }) => [t.due, `${t.title}ของ${first(p)}`, due(t)])) : empty('ยังไม่มีกำหนดที่ต้องเตรียม')}</section>${history(people, 'manager')}</div></div>${seats()}</div>`;
 }
 function managerEvaluate() {
   return `<h1>ประเมินทดลองงาน</h1><div class="grid wide"><div>${myTeam().map((p) => {
@@ -308,7 +395,7 @@ function render() {
   $('presenter').hidden = !presenter;
   $('presenter').innerHTML = presenter ? presenterPanel() : '';
   const box = document.querySelector('.messages'); if (box) box.scrollTop = box.scrollHeight;
-  setupPad(); House.mount();
+  applyFind(); setupPad(); House.mount();
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); sessionStorage.setItem(KEY, JSON.stringify(me)); } catch { toast('บันทึกไม่ได้ พื้นที่ของเบราว์เซอร์อาจเต็ม'); }
@@ -334,9 +421,11 @@ function toast(text) { $('toast').textContent = text; $('toast').classList.add('
 const open = (page, id = null) => { me.page = page; me.open = id; scrollTo(0, 0); };
 function addHire(h) { db.people = L.receive(db.people, h); presenterBase = h.id; announce(h); }
 
+const calm = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 const actions = {
   login: (d) => { presenterBase = null; me = { user: d.user, page: 'home', open: null }; strokes = []; scrollTo(0, 0); },
-  logout: () => { me = { user: null, page: 'home', open: null }; menu = false; strokes = []; },
+  logout: () => { me = { user: null, page: 'home', open: null }; menu = false; strokes = []; scrollTo(0, 0); },
+  more: () => $('more').scrollIntoView({ behavior: calm() }), top: () => scrollTo({ top: 0, behavior: calm() }),
   page: (d) => open(d.page), open: (d) => open('home', d.id), chatWith: (d) => open('chat', d.id),
   bell: () => { bell = !bell; menu = false; if (bell) db.read = { ...db.read, [me.user]: db.events.at(-1)?.n || 0 }; },
   menu: () => { menu = !menu; bell = false; },
@@ -368,10 +457,11 @@ const actions = {
   },
   approve: (d) => { db.people = L.review(db.people, d.id, d.doc, '', db.today); if (task(person(d.id), 'verify').doneOn) notify(d.id, 'เอกสารของคุณผ่านครบแล้ว', 'docs'); },
   jump: (d) => { db.today = d.day; db.people = L.advance(db.people, db.today); toast(`วันนี้คือ ${date(db.today)}`); },
-  reset: () => { db = freshDb(); me = { user: null, page: 'home', open: null }; presenter = false; strokes = []; presenterBase = null; store('readwrite', (s) => s.clear()).catch(() => {}); toast('กลับไปที่ข้อมูลเริ่มต้นแล้ว'); },
+  reset: () => { db = freshDb(); me = { user: null, page: 'home', open: null }; presenter = false; strokes = []; presenterBase = null; scrollTo(0, 0); store('readwrite', (s) => s.clear()).catch(() => {}); toast('กลับไปที่ข้อมูลเริ่มต้นแล้ว'); },
 };
 
 const forms = {
+  find: () => false, // กรองทันทีที่พิมพ์อยู่แล้ว
   sign: (d, v) => {
     const drawn = strokes.reduce((a, s) => a + s.length, 0) > 8, name = v.name.trim();
     if (!drawn && name !== person(me.user).name) return toast('วาดลายเซ็น หรือพิมพ์ชื่อและนามสกุลให้ตรงกับในสัญญา');
@@ -407,7 +497,7 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el) { if ((bell || menu) && !e.target.closest('.pop')) { bell = menu = false; render(); } return; }
   const act = el.dataset.act;
-  if (act === 'view') return actions.view(el.dataset);
+  if (['view', 'more', 'top'].includes(act)) return actions[act](el.dataset);
   actions[act](el.dataset);
   if (act !== 'bell' && act !== 'menu') bell = menu = false;
   save(); render();
@@ -416,6 +506,7 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   if (forms[e.target.dataset.form](e.target.dataset, Object.fromEntries(new FormData(e.target)))) { e.target.reset(); save(); render(); }
 });
+document.addEventListener('input', (e) => { if (e.target.closest('.find')) applyFind(); });
 document.addEventListener('change', async (e) => {
   const el = e.target;
   if (el.id === 'base') { presenterBase = el.value; render(); }

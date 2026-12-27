@@ -110,15 +110,46 @@ function announce(p) {
 }
 
 // ---------- เข้าสู่ระบบ ----------
+// รหัสผ่านนี้ใช้เฉพาะเดโม ทุกบัญชีใช้ร่วมกัน ของจริงต้องตรวจที่ระบบหลังบ้านหรือ SSO
+const DEMO_PASS = 'baanmai2027', EMAIL_KEY = 'onboarding-demo-email';
+const STAFF_EMAIL = { hr: 'siriporn', it: 'anucha', admin: 'malee', payroll: 'somchai', buddy: 'nat', 'EMP-010': 'wipa', 'EMP-020': 'thana' };
+const emailOf = (id) => person(id)?.email || `${STAFF_EMAIL[id] || id.toLowerCase()}@example.com`;
+const userByEmail = (email) => [...db.people.map((p) => p.id), ...Object.keys(STAFF)].find((id) => emailOf(id) === email.trim().toLowerCase());
+const saved = () => { try { return localStorage.getItem(EMAIL_KEY) || ''; } catch { return ''; } };
+const freshGate = () => ({ view: 'signin', email: saved(), pass: '', keep: !!saved(), show: false, busy: false, error: null });
+let gate = freshGate();
+
+const EYE = '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+const problem = (field) => (gate.error?.field === field ? `<span class="problem" id="${field}-problem" role="alert">${gate.error.text}</span>` : '');
+const invalid = (field) => (gate.error?.field === field ? `aria-invalid="true" aria-describedby="${field}-problem"` : '');
+const emailField = () => `<div class="field"><label for="email">อีเมล</label><input id="email" name="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="name@example.com" value="${esc(gate.email)}" ${invalid('email')} ${gate.busy ? 'readonly' : ''}>${problem('email')}</div>`;
+const toSignin = '<button class="back" data-act="gate" data-view="signin">กลับไปเข้าสู่ระบบ</button>';
+const GATE = {
+  // ช่องรหัสผ่านเป็น type=text ที่ปิดตัวอักษรด้วย CSS เบราว์เซอร์จึงไม่ถามว่าจะบันทึกรหัสผ่านกลางการนำเสนอ
+  signin: () => `<div class="gate"><h1>เข้าสู่ระบบ</h1><p>เข้าครั้งแรก ใช้อีเมลที่ให้ไว้ตอนสมัครงาน</p>
+      <form data-form="signin" novalidate>${emailField()}
+        <div class="field"><label for="pass">รหัสผ่าน</label><div class="secret"><input id="pass" name="pass" class="${gate.show ? '' : 'masked'}" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(gate.pass)}" ${invalid('pass')} ${gate.busy ? 'readonly' : ''}><button type="button" data-act="showPass" aria-pressed="${gate.show}" aria-label="แสดงรหัสผ่าน">${svg(gate.show ? `${EYE}<path d="M4 4l16 16"/>` : EYE)}</button></div>${problem('pass')}</div>
+        <div class="keep"><label><input type="checkbox" id="keep" ${gate.keep ? 'checked' : ''}>จำอีเมลไว้</label><button type="button" class="link" data-act="gate" data-view="forgot">ลืมรหัสผ่าน</button></div>
+        <button class="enter" ${gate.busy ? 'aria-disabled="true"' : ''}>${gate.busy ? '<i class="spin" aria-hidden="true"></i>กำลังเข้าสู่ระบบ' : 'เข้าสู่ระบบ'}</button></form></div>
+    <button class="soft try" data-act="gate" data-view="accounts">ใช้บัญชีทดลอง</button>`,
+  forgot: () => `<div class="gate">${toSignin}<h1>ลืมรหัสผ่าน</h1><p>กรอกอีเมลที่ใช้เข้าสู่ระบบ เพื่อรับลิงก์ตั้งรหัสผ่านใหม่</p><form data-form="forgot" novalidate>${emailField()}<button class="enter">ขอลิงก์ตั้งรหัสใหม่</button></form></div>`,
+  sent: () => `<div class="gate">${toSignin}<h1 tabindex="-1">ตรวจอีเมลของคุณ</h1><p>ในระบบจริง ถ้า <b>${esc(gate.email)}</b> มีบัญชีอยู่ จะได้รับลิงก์ตั้งรหัสผ่านใหม่</p><p>เดโมนี้ไม่ได้ส่งอีเมลออกไป ใช้บัญชีทดลองเข้าได้เลย</p><button class="enter" data-act="gate" data-view="accounts">ใช้บัญชีทดลอง</button></div>`,
+  accounts: () => {
+    const account = (id, name, sub) => `<button data-act="pick" data-user="${id}">${avatar(name)}<span><b>${esc(name)}</b><span>${esc(sub)}</span></span></button>`;
+    return `${toSignin}<h1 tabindex="-1">บัญชีทดลอง</h1><p>เลือกชื่อ แล้วระบบจะกรอกอีเมลและรหัสผ่านให้ ทุกบัญชีใช้รหัส <b>${DEMO_PASS}</b></p>
+      <div class="accounts"><h2>พนักงานใหม่</h2>${db.people.map((p) => account(p.id, p.name, p.position)).join('')}
+      <h2>ทีมงาน</h2>${Object.entries(STAFF).map(([k, [n, r]]) => account(k, n, L.MANAGERS[k] ? `${r}, ${L.MANAGERS[k].department}` : r)).join('')}</div>`;
+  },
+};
 function login() {
-  const account = (id, name, sub) => `<button data-act="login" data-user="${id}">${avatar(name)}<span><b>${esc(name)}</b><span>${esc(sub)}</span></span></button>`;
   return `<div class="login"><div class="sky" aria-hidden="true"></div><img class="town" src="img/town.webp" alt=""><p class="horizon">ยินดีต้อนรับ<br>สู่บ้านหลังใหม่</p><button class="gold cue" data-act="more">ดูว่าระบบช่วยอะไรได้บ้าง</button>
     <img class="brand" src="logo.svg" alt="SUPALAI" width="190" height="43">
-    <main class="signin"><h1>เข้าสู่ระบบ</h1><p>เลือกชื่อ เพื่อดูระบบในมุมของคนนั้น</p>
-      <div class="accounts"><h2>พนักงานใหม่</h2>${db.people.map((p) => account(p.id, p.name, p.position)).join('')}
-      <h2>ทีมงาน</h2>${Object.entries(STAFF).map(([k, [n, r]]) => account(k, n, L.MANAGERS[k] ? `${r}, ${L.MANAGERS[k].department}` : r)).join('')}</div>
-      <small>แนวคิดของนักศึกษา ใช้ข้อมูลสมมติ ไม่ใช่ระบบทางการของ<span class="nb">ศุภาลัย</span></small></main></div>${landing()}`;
+    <main class="signin">${GATE[gate.view]()}
+      <small>แนวคิดของนักศึกษา ใช้ข้อมูลสมมติ ไม่ใช่ระบบทางการของ<span class="nb">ศุภาลัย</span> อย่ากรอกรหัสผ่านจริง</small></main></div>${landing()}`;
 }
+// บอกปัญหาไว้ใต้ช่องที่ต้องแก้ แล้วพาเคอร์เซอร์ไปที่ช่องนั้น
+function refuse(field, text) { gate.error = { field, text }; render(); $(field).focus(); }
+const badEmail = (email) => (!email ? 'กรอกอีเมลก่อน' : /^\S+@\S+\.\S+$/.test(email) ? '' : 'อีเมลยังไม่ครบ ตัวอย่าง name@example.com');
 const HELPS = [
   ['home', 'รู้ว่าต้องทำอะไรต่อ', 'เปิดมาก็เห็นเรื่องที่รอคุณ พร้อมวันครบกำหนด'],
   ['review', 'รู้ว่างานค้างอยู่ที่ใคร', 'HR เห็นงานเลยกำหนดของทุกฝ่าย และกดเตือนได้ทันที'],
@@ -379,12 +410,12 @@ const VIEWS = {
   manager: () => (me.page === 'evaluate' ? managerEvaluate() : managerHome()),
 };
 
-// วาดหน้าใหม่โดยไม่ทำให้ข้อความที่กำลังพิมพ์หาย แม้ข้อมูลเปลี่ยนมาจากอีกแท็บ
+// วาดหน้าใหม่โดยไม่ทำให้ข้อความที่กำลังพิมพ์หาย แม้ข้อมูลเปลี่ยนมาจากอีกแท็บ (หน้าเข้าสู่ระบบเก็บค่าไว้ใน gate แล้ว)
 const fieldKey = (el) => { const f = el.closest('form'); return f && el.name ? [f.dataset.form, f.dataset.id, f.dataset.key, f.dataset.doc, el.name].join('|') : null; };
 const fields = () => [...$('app').querySelectorAll('form [name]')];
 function render() {
   if (me.user && !person(me.user) && !STAFF[me.user]) me = { user: null, page: 'home', open: null };
-  const draft = new Map(fields().map((el) => [fieldKey(el), el.value])), active = fieldKey(document.activeElement || document.body);
+  const draft = new Map(fields().filter((el) => !el.closest('.signin')).map((el) => [fieldKey(el), el.value])), active = fieldKey(document.activeElement || document.body);
   const caret = active && document.activeElement.selectionStart;
   $('app').innerHTML = me.user ? shell(VIEWS[role()]()) : login();
   fields().forEach((el) => {
@@ -424,7 +455,10 @@ function addHire(h) { db.people = L.receive(db.people, h); presenterBase = h.id;
 const calm = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 const actions = {
   login: (d) => { presenterBase = null; me = { user: d.user, page: 'home', open: null }; strokes = []; scrollTo(0, 0); },
-  logout: () => { me = { user: null, page: 'home', open: null }; menu = false; strokes = []; scrollTo(0, 0); },
+  gate: (d) => { gate = { ...gate, view: d.view, error: null, show: false }; render(); (d.view === 'signin' || d.view === 'forgot' ? $('email') : document.querySelector('.signin h1')).focus(); },
+  pick: (d) => { gate = { ...freshGate(), email: emailOf(d.user), pass: DEMO_PASS }; render(); document.querySelector('.enter').focus(); },
+  showPass: () => { gate.show = !gate.show; render(); $('pass').focus(); },
+  logout: () => { gate = freshGate(); me = { user: null, page: 'home', open: null }; menu = false; strokes = []; scrollTo(0, 0); },
   more: () => $('more').scrollIntoView({ behavior: calm() }), top: () => scrollTo({ top: 0, behavior: calm() }),
   page: (d) => open(d.page), open: (d) => open('home', d.id), chatWith: (d) => open('chat', d.id),
   bell: () => { bell = !bell; menu = false; if (bell) db.read = { ...db.read, [me.user]: db.events.at(-1)?.n || 0 }; },
@@ -457,10 +491,24 @@ const actions = {
   },
   approve: (d) => { db.people = L.review(db.people, d.id, d.doc, '', db.today); if (task(person(d.id), 'verify').doneOn) notify(d.id, 'เอกสารของคุณผ่านครบแล้ว', 'docs'); },
   jump: (d) => { db.today = d.day; db.people = L.advance(db.people, db.today); toast(`วันนี้คือ ${date(db.today)}`); },
-  reset: () => { db = freshDb(); me = { user: null, page: 'home', open: null }; presenter = false; strokes = []; presenterBase = null; scrollTo(0, 0); store('readwrite', (s) => s.clear()).catch(() => {}); toast('กลับไปที่ข้อมูลเริ่มต้นแล้ว'); },
+  reset: () => { try { localStorage.removeItem(EMAIL_KEY); } catch { /* ไม่มีพื้นที่เก็บก็ไม่มีอะไรต้องลบ */ } gate = freshGate(); db = freshDb(); me = { user: null, page: 'home', open: null }; presenter = false; strokes = []; presenterBase = null; scrollTo(0, 0); store('readwrite', (s) => s.clear()).catch(() => {}); toast('กลับไปที่ข้อมูลเริ่มต้นแล้ว'); },
 };
 
 const forms = {
+  signin: (d, v) => {
+    if (gate.busy) return;
+    const email = v.email.trim(), user = userByEmail(email), wrong = badEmail(email);
+    if (wrong) return refuse('email', wrong);
+    if (!v.pass) return refuse('pass', 'กรอกรหัสผ่านก่อน');
+    if (!user || v.pass !== DEMO_PASS) return refuse('pass', 'อีเมลหรือรหัสผ่านไม่ถูกต้อง');
+    try { if (gate.keep) localStorage.setItem(EMAIL_KEY, email); else localStorage.removeItem(EMAIL_KEY); } catch { /* จำอีเมลไม่ได้ แต่ยังเข้าได้ */ }
+    const mine = gate = { ...gate, busy: true, error: null }; render();
+    setTimeout(() => { if (gate !== mine) return; gate = freshGate(); actions.login({ user }); save(); render(); }, 700);
+  },
+  forgot: (d, v) => {
+    const wrong = badEmail(v.email.trim()); if (wrong) return refuse('email', wrong);
+    gate = { ...gate, email: v.email.trim(), view: 'sent', error: null }; render(); document.querySelector('.signin h1').focus();
+  },
   find: () => false, // กรองทันทีที่พิมพ์อยู่แล้ว
   sign: (d, v) => {
     const drawn = strokes.reduce((a, s) => a + s.length, 0) > 8, name = v.name.trim();
@@ -497,7 +545,7 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el) { if ((bell || menu) && !e.target.closest('.pop')) { bell = menu = false; render(); } return; }
   const act = el.dataset.act;
-  if (['view', 'more', 'top'].includes(act)) return actions[act](el.dataset);
+  if (['view', 'more', 'top', 'gate', 'pick', 'showPass'].includes(act)) return actions[act](el.dataset);
   actions[act](el.dataset);
   if (act !== 'bell' && act !== 'menu') bell = menu = false;
   save(); render();
@@ -506,9 +554,10 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   if (forms[e.target.dataset.form](e.target.dataset, Object.fromEntries(new FormData(e.target)))) { e.target.reset(); save(); render(); }
 });
-document.addEventListener('input', (e) => { if (e.target.closest('.find')) applyFind(); });
+document.addEventListener('input', (e) => { if (e.target.closest('.find')) applyFind(); if (e.target.id === 'email' || e.target.id === 'pass') gate[e.target.id] = e.target.value; });
 document.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.id === 'keep') gate.keep = el.checked;
   if (el.id === 'base') { presenterBase = el.value; render(); }
   if (el.dataset.tick) {
     db.people = L.tick(db.people, el.dataset.id, el.dataset.tick, el.value, db.today); save(); render();

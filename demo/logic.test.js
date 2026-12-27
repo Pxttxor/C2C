@@ -36,17 +36,61 @@ test('D-7: โน้ตบุ๊กของกานต์ติดอยู่
   assert.deepEqual(late.map((x) => [x.p.id, x.t.key]), [['EMP-101', 'laptop']]);
 });
 
-test('ติ๊กเกณฑ์ครบยังไม่ผ่าน จนกว่าหัวหน้ากดยืนยัน แล้วอัตราจึงเต็ม', () => {
+test('ติ๊กเกณฑ์ครบยังไม่ผ่าน จนกว่าหัวหน้ากดยืนยัน แล้วจึงนับในอัตรากำลัง', () => {
   const day = stop(4);
   let s = L.advance(withPalm(), day);
   for (const c of L.CRITERIA) s = L.tick(s, ID, 'evaluate', c, day);
-  assert.deepEqual(L.headcount(s, 'EMP-010'), { quota: 6, filled: 5, open: 1 });
+  assert.deepEqual(L.headcount(s, 'EMP-010'), { quota: 7, filled: 5, open: 2 });
   s = L.complete(s, ID, 'evaluate', day);
-  assert.deepEqual(L.headcount(s, 'EMP-010'), { quota: 6, filled: 6, open: 0 });
+  assert.deepEqual(L.headcount(s, 'EMP-010'), { quota: 7, filled: 6, open: 1 });
 });
 
 test('เปิดให้ประเมินก่อนครบกำหนด 7 วัน', () => {
   const p = withPalm().find((x) => x.id === ID);
   assert.equal(L.canEvaluate(p, '2027-05-22'), false);
   assert.equal(L.canEvaluate(p, '2027-05-23'), true);
+});
+
+test('ข้อความและความรู้สึกไม่หายเมื่อเลื่อนวันเริ่มงาน และข้อความแรกของ Buddy ปิดงานทักทาย', () => {
+  let s = L.say(L.setMood(withPalm(), ID, 0, 2), ID, 'newhire', 'จอดรถที่ไหน', L.START_TODAY);
+  assert.equal(L.waiting(s.find((x) => x.id === ID)), true);
+  s = L.receive(s, { id: ID, startDate: '2027-02-08' });
+  s = L.say(s, ID, 'buddy', 'ชั้น 3', L.START_TODAY);
+  const p = s.find((x) => x.id === ID);
+  assert.deepEqual(p.messages.map((m) => m.text), ['จอดรถที่ไหน', 'ชั้น 3']);
+  assert.equal(L.waiting(p), false);
+  assert.equal(p.tasks.find((t) => t.key === 'hello').doneOn, L.START_TODAY);
+  assert.equal(L.latestMood(p), 2);
+});
+
+test('เอกสารที่ถูกส่งกลับต้องส่งใหม่ และ HR ตรวจครบแล้วงานตรวจเสร็จเอง', () => {
+  const at = L.START_TODAY, get = (s) => s.find((x) => x.id === ID), done = (s, k) => get(s).tasks.find((t) => t.key === k).doneOn;
+  let s = withPalm();
+  L.DOCS.forEach((d) => { s = L.attach(s, ID, d, { name: `${d}.pdf`, size: 1 }, at); });
+  assert.equal(done(s, 'docs'), at);
+  s = L.review(s, ID, L.DOCS[0], 'ภาพไม่ชัด', at);
+  assert.equal(done(s, 'docs'), null);
+  assert.equal(L.docState(get(s), L.DOCS[0]), 'returned');
+  L.DOCS.slice(1).forEach((d) => { s = L.review(s, ID, d, '', at); });
+  assert.equal(done(s, 'verify'), null);
+  s = L.review(L.attach(s, ID, L.DOCS[0], { name: 'ใหม่.pdf', size: 1 }, at), ID, L.DOCS[0], '', at);
+  assert.equal(done(s, 'docs'), at);
+  assert.equal(done(s, 'verify'), at);
+});
+
+test('เพิ่มคนที่เริ่มงานพรุ่งนี้ ไม่มีงานไหนเลยกำหนดตั้งแต่วันแรก', () => {
+  const s = L.receive([], { id: 'X', name: 'ก', managerId: 'EMP-010', startDate: L.addDays(L.START_TODAY, 1), addedOn: L.START_TODAY });
+  assert.equal(L.pending(s, L.START_TODAY).some((x) => x.late), false);
+  assert.equal(L.pending(L.receive(s, { id: 'X', startDate: L.addDays(L.START_TODAY, 2) }), L.START_TODAY).some((x) => x.late), false);
+});
+
+test('ช่วงปัจจุบันนับจากวันเริ่มงานของแต่ละคน', () => {
+  const p = withPalm().find((x) => x.id === ID);
+  assert.deepEqual(L.STAGES.map((_, i) => L.currentStage(p, stop(i))), [0, 1, 2, 3, 4]);
+});
+
+test('ตำแหน่งว่างลดลงทันทีที่รับคน แต่นับว่าเต็มเมื่อผ่านทดลองงาน', () => {
+  const s = withPalm(), before = L.vacancy(L.seed(), 'EMP-010');
+  assert.equal(L.vacancy(s, 'EMP-010'), before - 1);
+  assert.equal(L.headcount(s, 'EMP-010').filled, L.MANAGERS['EMP-010'].permanent);
 });

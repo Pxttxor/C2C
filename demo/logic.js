@@ -1,0 +1,109 @@
+// กฎของระบบ ไม่ยุ่งกับหน้าจอ ใช้ได้ทั้งในเบราว์เซอร์และใน logic.test.js
+(function (root) {
+  const PROBATION_DAYS = 119; // นับวันเริ่มงานเป็นวันที่ 1
+  const STAGES = [
+    { name: 'D-14', title: 'สัญญาและเอกสาร', offset: -14 },
+    { name: 'D-7', title: 'เตรียมต้อนรับ', offset: -7 },
+    { name: 'วันแรก', title: 'เริ่มงาน', offset: 0 },
+    { name: 'เดือนแรก', title: 'อบรมและสวัสดิการ', offset: 13 },
+    { name: 'วันที่ 119', title: 'ประเมินทดลองงาน', offset: PROBATION_DAYS - 1 },
+  ];
+  const OWNERS = { newhire: 'พนักงานใหม่', hr: 'HR', it: 'IT', admin: 'ธุรการ', payroll: 'เงินเดือน', buddy: 'Buddy', manager: 'หัวหน้างาน' };
+  const DOCS = ['บัตรประชาชน', 'ทะเบียนบ้าน', 'วุฒิการศึกษา', 'สมุดบัญชี', 'ใบรับรองแพทย์', 'รูปถ่าย', 'ลดหย่อนภาษี'];
+  const LESSONS = ['รู้จักบริษัทและทีม', 'เงินเดือนและสวัสดิการ', 'วันลาและเวลาทำงาน', 'ความปลอดภัยของข้อมูล'];
+  const CRITERIA = ['ทำงานได้ตามเป้าหมาย', 'เรียนรู้ระบบงานได้ดี', 'ทำงานร่วมกับทีม', 'วินัยและการมาทำงาน'];
+  const MANAGERS = {
+    'EMP-010': { name: 'วิภา ตัวอย่าง', department: 'ฝ่ายเทคโนโลยีสารสนเทศ', quota: 6, permanent: 5 },
+    'EMP-020': { name: 'ธนา ตัวอย่าง', department: 'ฝ่ายการตลาด', quota: 5, permanent: 3 },
+  };
+
+  // offset = จำนวนวันนับจากวันเริ่มงาน, list = งานที่เสร็จเองเมื่อติ๊กครบทุกรายการ
+  const TEMPLATE = [
+    { key: 'contract', stage: 0, title: 'เซ็นสัญญาจ้าง', owner: 'newhire', offset: -10 },
+    { key: 'docs', stage: 0, title: 'ส่งเอกสาร 7 รายการ', owner: 'newhire', offset: -10, list: DOCS },
+    { key: 'verify', stage: 0, title: 'ตรวจเอกสาร', owner: 'hr', offset: -8 },
+    { key: 'hello', stage: 1, title: 'ส่งข้อความทักทายน้องใหม่', owner: 'buddy', offset: -7 },
+    { key: 'laptop', stage: 1, title: 'เตรียมโน้ตบุ๊ก', owner: 'it', offset: -5 },
+    { key: 'account', stage: 1, title: 'เปิดอีเมลและบัญชีใช้งาน', owner: 'it', offset: -3 },
+    { key: 'badge', stage: 1, title: 'ทำบัตรพนักงานและจัดโต๊ะ', owner: 'admin', offset: -3 },
+    { key: 'payroll', stage: 1, title: 'ตั้งข้อมูลเงินเดือน', owner: 'payroll', offset: -3 },
+    { key: 'plan', stage: 1, title: 'เตรียมแผนงานสัปดาห์แรก', owner: 'manager', offset: -2 },
+    { key: 'orient', stage: 2, title: 'ต้อนรับและปฐมนิเทศ', owner: 'hr', offset: 0 },
+    { key: 'tour', stage: 2, title: 'พาเดินรอบออฟฟิศและกินข้าวกลางวัน', owner: 'buddy', offset: 0 },
+    { key: 'learn', stage: 3, title: 'เรียนบทสั้น 4 บท', owner: 'newhire', offset: 13, list: LESSONS },
+    { key: 'month', stage: 3, title: 'คุยติดตามผลเดือนแรก', owner: 'manager', offset: 29 },
+    { key: 'evaluate', stage: 4, title: 'ประเมินผ่านทดลองงาน', owner: 'manager', offset: PROBATION_DAYS - 1, list: CRITERIA },
+  ];
+
+  const START_TODAY = '2027-01-18'; // วันสมมติ คือ 14 วันก่อนปาล์มเริ่มงาน
+  const PALM = { id: 'EMP-104', name: 'ปาล์ม ตัวอย่าง', email: 'palm@example.com', position: 'Frontend Developer', managerId: 'EMP-010', startDate: '2027-02-01' };
+
+  const addDays = (iso, n) => new Date(Date.parse(iso) + n * 86400000).toISOString().slice(0, 10);
+  const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
+  const patchTask = (p, key, change) => ({ ...p, tasks: p.tasks.map((t) => (t.key === key ? { ...t, ...change } : t)) });
+  const patch = (people, id, fn) => people.map((p) => (p.id === id ? fn(p) : p));
+
+  // รับจาก Manpower: คนใหม่ได้เช็กลิสต์ คนเดิมอัปเดตข้อมูล และเลื่อนเฉพาะงานที่ยังไม่เสร็จ
+  function receive(people, hire) {
+    const old = people.find((p) => p.id === hire.id);
+    const due = (t) => addDays(hire.startDate, t.offset);
+    if (!old) return [...people, { ...hire, tasks: TEMPLATE.map((t) => ({ ...t, due: due(t), doneOn: null, ticked: [] })) }];
+    return patch(people, hire.id, (p) => ({ ...p, ...hire, tasks: p.tasks.map((t) => (t.doneOn ? t : { ...t, due: due(t) })) }));
+  }
+
+  const complete = (people, id, key, today) => patch(people, id, (p) => patchTask(p, key, { doneOn: today }));
+  const reopen = (people, id, key) => patch(people, id, (p) => patchTask(p, key, { doneOn: null }));
+
+  // ติ๊กหรือเอาออกทีละรายการ ครบแล้วงานเสร็จเอง ยกเว้นการประเมินที่หัวหน้าต้องกดยืนยัน
+  function tick(people, id, key, item, today) {
+    return patch(people, id, (p) => {
+      const t = p.tasks.find((x) => x.key === key);
+      const ticked = t.ticked.includes(item) ? t.ticked.filter((x) => x !== item) : [...t.ticked, item];
+      return patchTask(p, key, { ticked, doneOn: key !== 'evaluate' && ticked.length === t.list.length ? today : null });
+    });
+  }
+
+  // ข้ามเวลาในเดโม: งานที่ครบกำหนดก่อนวันนั้นถือว่าทำแล้ว ยกเว้นงานที่ตั้งใจให้ติดเพื่อโชว์การเตือน
+  function advance(people, today) {
+    return people.map((p) => ({
+      ...p,
+      tasks: p.tasks.map((t) => {
+        const stuck = p.stuck === t.key && today <= p.startDate;
+        return t.doneOn || t.due >= today || stuck ? t : { ...t, doneOn: t.due, ticked: t.list || [] };
+      }),
+    }));
+  }
+
+  const isOverdue = (t, today) => !t.doneOn && t.due < today;
+  const passed = (p) => Boolean(p.tasks.find((t) => t.key === 'evaluate').doneOn);
+  const canEvaluate = (p, today) => daysBetween(today, p.tasks.find((t) => t.key === 'evaluate').due) <= 7;
+
+  function stageStatus(p, stage, today) {
+    const tasks = p.tasks.filter((t) => t.stage === stage);
+    const done = tasks.filter((t) => t.doneOn).length;
+    const state = done === tasks.length ? 'done' : tasks.some((t) => isOverdue(t, today)) ? 'late'
+      : done || addDays(p.startDate, STAGES[stage].offset) <= today ? 'doing' : 'later';
+    return { state, done, total: tasks.length };
+  }
+
+  function pending(people, today) {
+    return people.flatMap((p) => p.tasks.filter((t) => !t.doneOn).map((t) => ({ p, t, late: isOverdue(t, today) })))
+      .sort((a, b) => a.t.due.localeCompare(b.t.due));
+  }
+
+  function headcount(people, managerId) {
+    const m = MANAGERS[managerId];
+    const filled = m.permanent + people.filter((p) => p.managerId === managerId && passed(p)).length;
+    return { quota: m.quota, filled, open: m.quota - filled };
+  }
+
+  function seed() {
+    let s = receive([], { id: 'EMP-101', name: 'กานต์ ตัวอย่าง', email: 'karn@example.com', position: 'Content Creator', managerId: 'EMP-020', startDate: '2027-01-28', stuck: 'laptop' });
+    s = receive(s, { id: 'EMP-102', name: 'ฝน ตัวอย่าง', email: 'fon@example.com', position: 'Marketing Officer', managerId: 'EMP-020', startDate: '2026-12-28' });
+    return advance(s, START_TODAY);
+  }
+
+  const api = { PROBATION_DAYS, STAGES, OWNERS, DOCS, LESSONS, CRITERIA, MANAGERS, START_TODAY, PALM, addDays, daysBetween,
+    receive, complete, reopen, tick, advance, isOverdue, passed, canEvaluate, stageStatus, pending, headcount, seed };
+  if (typeof module !== 'undefined') module.exports = api; else root.Onboarding = api;
+})(globalThis);

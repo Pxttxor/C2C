@@ -7,6 +7,7 @@
 - **สรุปโจทย์และบทเดโม:** [docs/ONBOARDING.md](docs/ONBOARDING.md)
 - **สไลด์:** [slides/C2C-Onboarding.pptx](slides/C2C-Onboarding.pptx) บทพูดและคำตอบกรรมการอยู่ใน [docs/PITCH.md](docs/PITCH.md)
 - **ดีไซน์และภาพทุกหน้า:** [docs/DESIGN.md](docs/DESIGN.md)
+- **กฎการทำงานและบันทึกงาน:** [CLAUDE.md](CLAUDE.md) และ [docs/WORKLOG.md](docs/WORKLOG.md)
 - **ทดสอบ:** `cd demo` แล้วรัน `node --test`
 
 ภาพ 3 มิติเรนเดอร์จาก [Blender](https://www.blender.org/) ใช้วัสดุ CC0 จาก [Poly Haven](https://polyhaven.com/) และอยู่ใน `demo/img` แล้ว จึงเปิดได้โดยไม่ต้องต่ออินเทอร์เน็ต

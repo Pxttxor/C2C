@@ -5,6 +5,7 @@
 - **เดโม:** ดาวน์โหลด repo แล้วเปิด `demo/index.html` ในเบราว์เซอร์ ไม่ต้องติดตั้งอะไร
 - **ใครต้องทำอะไร:** [docs/PLAN.md](docs/PLAN.md) เริ่มอ่านที่นี่
 - **สรุปโจทย์และบทเดโม:** [docs/ONBOARDING.md](docs/ONBOARDING.md)
+- **สไลด์:** [slides/C2C-Onboarding.pptx](slides/C2C-Onboarding.pptx) บทพูดและคำตอบกรรมการอยู่ใน [docs/PITCH.md](docs/PITCH.md)
 - **ดีไซน์และภาพทุกหน้า:** [docs/DESIGN.md](docs/DESIGN.md)
 - **ทดสอบ:** `cd demo` แล้วรัน `node --test`
 

@@ -159,7 +159,7 @@ function login() {
   return `<div class="login"><div class="sky" aria-hidden="true"></div><img class="town" src="img/town.webp" alt=""><p class="horizon">ยินดีต้อนรับ<br>สู่บ้านหลังใหม่</p><button class="gold cue" data-act="more">ดูว่าระบบช่วยอะไรได้บ้าง</button>
     <img class="brand" src="logo.svg" alt="SUPALAI" width="190" height="43">
     <main class="signin">${GATE[gate.view]()}
-      <small>แนวคิดของนักศึกษา ใช้ข้อมูลสมมติ ไม่ใช่ระบบทางการของ<span class="nb">ศุภาลัย</span> อย่ากรอกรหัสผ่านจริง</small></main></div>${landing()}`;
+      <small>ใช้ข้อมูลสมมติ ไม่ใช่ระบบทางการของ<span class="nb">ศุภาลัย</span> อย่ากรอกรหัสผ่านจริง</small></main></div>${landing()}`;
 }
 // บอกปัญหาไว้ใต้ช่องที่ต้องแก้ แล้วพาเคอร์เซอร์ไปที่ช่องนั้น
 function refuse(field, text) { gate.error = { field, text }; render(); $(field).focus(); }
@@ -424,7 +424,7 @@ function shell(content) {
       <button class="user" data-act="menu" aria-expanded="${menu}">${avatar(myName())}<span><b>${esc(myName())}</b><span>${esc(sub)}</span></span></button>
       ${bell ? `<div class="pop"><h2>การแจ้งเตือน</h2>${myEvents().slice(0, 8).map((e) => `<button data-act="page" data-page="${e.page}"><b>${esc(e.text)}</b><span>${date(e.on)}</span></button>`).join('') || empty('ยังไม่มีการแจ้งเตือน')}</div>` : ''}
       ${menu ? '<div class="pop menu"><button data-act="presenter">เครื่องมือนำเสนอ (F2)</button><button data-act="logout">ออกจากระบบ</button></div>' : ''}</header>
-    <main><p class="today">${new Date(db.today).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</p>${content}</main><footer>แนวคิดของนักศึกษา ใช้ข้อมูลสมมติ ไม่ใช่ระบบทางการของ<span class="nb">ศุภาลัย</span></footer></div>`;
+    <main><p class="today">${new Date(db.today).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</p>${content}</main><footer>ใช้ข้อมูลสมมติ ไม่ใช่ระบบทางการของ<span class="nb">ศุภาลัย</span></footer></div>`;
 }
 
 // วันที่ข้ามไปได้: 5 ช่วง และวันที่ระบบเตือนหัวหน้าให้ประเมิน

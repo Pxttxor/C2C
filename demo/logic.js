@@ -1,6 +1,7 @@
 // กฎของระบบ ไม่ยุ่งกับหน้าจอ ใช้ได้ทั้งในเบราว์เซอร์และใน logic.test.js
 (function (root) {
   const PROBATION_DAYS = 119; // นับวันเริ่มงานเป็นวันที่ 1
+  const EVALUATE_AHEAD = 7; // เปิดให้ประเมินและเตือนหัวหน้าก่อนครบกำหนดกี่วัน
   const STAGES = [
     { name: 'D-14', title: 'สัญญาและเอกสาร', part: 'ฐานบ้าน', offset: -14 },
     { name: 'D-7', title: 'เตรียมต้อนรับ', part: 'ผนังและหลังคา', offset: -7 },
@@ -51,13 +52,13 @@
     const from = hire.addedOn || old?.addedOn || '';
     const due = (t) => { const d = addDays(hire.startDate, t.offset); return d < from ? from : d; };
     if (!old) return [...people, { moods: {}, messages: [], files: {}, signature: '', ...hire, tasks: TEMPLATE.map((t) => ({ ...t, due: due(t), doneOn: null, ticked: [] })) }];
-    return patch(people, hire.id, (p) => ({ ...p, ...hire, tasks: p.tasks.map((t) => (t.doneOn ? t : { ...t, due: due(t) })) }));
+    return patch(people, hire.id, (p) => ({ ...p, ...hire, tasks: p.tasks.map((t) => (t.doneOn || t.due === due(t) ? t : { ...t, due: due(t), warned: '' })) }));
   }
 
   // note = ข้อมูลที่ฝ่ายกรอกตอนทำเสร็จ เช่น หมายเลขเครื่องหรือเลขโต๊ะ พนักงานใหม่จะเห็นด้วย
   const complete = (people, id, key, today, note = '') => patch(people, id, (p) => patchTask(p, key, { doneOn: today, note }));
   const sign = (people, id, signature, today) => patch(complete(people, id, 'contract', today), id, (p) => ({ ...p, signature }));
-  const reopen = (people, id, key) => patch(people, id, (p) => patchTask(p, key, { doneOn: null }));
+  const reopen = (people, id, key) => patch(people, id, (p) => patchTask(p, key, { doneOn: null, note: '' }));
 
   // ติ๊กหรือเอาออกทีละรายการ ครบแล้วงานเสร็จเอง ยกเว้นการประเมินที่หัวหน้าต้องกดยืนยัน
   function tick(people, id, key, item, today) {
@@ -70,6 +71,26 @@
 
   // HR เตือนฝ่ายที่รับผิดชอบ
   const nudge = (people, id, key) => patch(people, id, (p) => patchTask(p, key, { nudged: true }));
+
+  // เตือนเองทุกวัน: ประเมินทดลองงานล่วงหน้า 7 วัน งานอื่น 2 วัน และอีกครั้งเมื่อเลยกำหนด เรื่องเดิมไม่เตือนซ้ำ
+  function remind(people, today) {
+    const alerts = [];
+    const next = people.map((p) => ({ ...p, tasks: p.tasks.map((t) => {
+      const left = daysBetween(today, t.due), kind = left < 0 ? 'late' : left <= (t.key === 'evaluate' ? EVALUATE_AHEAD : 2) ? 'soon' : '';
+      if (t.doneOn || !kind || t.warned === kind || (t.key === 'evaluate' && talking(p))) return t;
+      alerts.push({ p, t, left });
+      return { ...t, warned: kind };
+    }) }));
+    return { people: next, alerts };
+  }
+
+  // หัวหน้ายังไม่พร้อมยืนยันว่าผ่าน: ส่งเหตุผลให้ HR คุยก่อน ระบบไม่ตัดสินแทนคน
+  const raise = (people, id, reason, today) => patch(people, id, (p) => patchTask(p, 'evaluate', { concern: { reason, on: today, reply: '' } }));
+  const answer = (people, id, reply) => patch(people, id, (p) => patchTask(p, 'evaluate', { concern: { ...p.tasks.find((t) => t.key === 'evaluate').concern, reply } }));
+  const talking = (p) => { const t = p.tasks.find((x) => x.key === 'evaluate'); return Boolean(t.concern && !t.concern.reply && !t.doneOn); };
+
+  // ข้อมูลที่ Manpower ไม่ได้ส่งมา พนักงานใหม่กรอกเอง ไม่นับเป็นงาน
+  const setProfile = (people, id, profile) => patch(people, id, (p) => ({ ...p, profile }));
 
   // พนักงานใหม่บอกความรู้สึกได้ช่วงละหนึ่งครั้ง เปลี่ยนใจได้
   const setMood = (people, id, stage, mood) => patch(people, id, (p) => ({ ...p, moods: { ...p.moods, [stage]: mood } }));
@@ -99,6 +120,9 @@
   }
   const docState = (p, doc) => p.files[doc]?.status || (!p.tasks.find((t) => t.key === 'docs').ticked.includes(doc) ? 'none' : p.tasks.find((t) => t.key === 'verify').doneOn ? 'ok' : 'sent');
 
+  // เงินเดือนออกวันที่ 28 คนที่เริ่มงานวันที่ 28 เป็นต้นไปได้รอบแรกเดือนถัดไป
+  const firstPay = (start) => (Number(start.slice(8)) < 28 ? start : addDays(`${start.slice(0, 7)}-28`, 7)).slice(0, 7) + '-28';
+
   // ช่วงล่าสุดที่คนนี้มาถึงแล้ว
   const currentStage = (p, today) => Math.max(0, STAGES.filter((s) => addDays(p.startDate, s.offset) <= today).length - 1);
 
@@ -108,7 +132,7 @@
       ...p,
       tasks: p.tasks.map((t) => {
         const stuck = p.stuck === t.key && today <= p.startDate;
-        return t.doneOn || t.due >= today || stuck ? t : { ...t, doneOn: t.due, ticked: t.list || [] };
+        return t.doneOn || t.due >= today || stuck || t.concern ? t : { ...t, doneOn: t.due, ticked: t.list || [] };
       }),
       files: p.tasks.find((t) => t.key === 'verify').due < today ? Object.fromEntries(Object.entries(p.files).map(([d, f]) => [d, { ...f, status: 'ok' }])) : p.files,
     }));
@@ -116,7 +140,7 @@
 
   const isOverdue = (t, today) => !t.doneOn && t.due < today;
   const passed = (p) => Boolean(p.tasks.find((t) => t.key === 'evaluate').doneOn);
-  const canEvaluate = (p, today) => daysBetween(today, p.tasks.find((t) => t.key === 'evaluate').due) <= 7;
+  const canEvaluate = (p, today) => daysBetween(today, p.tasks.find((t) => t.key === 'evaluate').due) <= EVALUATE_AHEAD;
 
   function stageStatus(p, stage, today) {
     const tasks = p.tasks.filter((t) => t.stage === stage);
@@ -142,11 +166,11 @@
 
   function seed() {
     let s = receive([], { id: 'EMP-101', name: 'กานต์ ภูมิดี', email: 'karn@example.com', position: 'Content Creator', managerId: 'EMP-020', startDate: '2027-01-28', stuck: 'laptop', moods: { 0: 0 } });
-    s = receive(s, { id: 'EMP-102', name: 'ฝน อารีย์', email: 'fon@example.com', position: 'Marketing Officer', managerId: 'EMP-020', startDate: '2026-12-28', moods: { 0: 2, 1: 2, 2: 3 }, messages: [{ from: 'buddy', text: 'ยินดีต้อนรับนะฝน มีอะไรทักมาได้เลย', on: '2026-12-21' }, { from: 'newhire', text: 'ประกันกลุ่มครอบคลุมค่าทำฟันไหมคะ', on: '2027-01-18' }] });
+    s = receive(s, { id: 'EMP-102', name: 'ฝน อารีย์', email: 'fon@example.com', position: 'Marketing Officer', managerId: 'EMP-020', startDate: '2026-12-28', profile: { nickname: 'ฝน', address: '99/1 ถนนตัวอย่าง กรุงเทพฯ', contact: 'อร อารีย์', relation: 'แม่', phone: '0800000000' }, moods: { 0: 2, 1: 2, 2: 3 }, messages: [{ from: 'buddy', text: 'ยินดีต้อนรับนะฝน มีอะไรทักมาได้เลย', on: '2026-12-21' }, { from: 'newhire', text: 'ประกันกลุ่มครอบคลุมค่าทำฟันไหมคะ', on: '2027-01-18' }] });
     return advance(s, START_TODAY);
   }
 
-  const api = { PROBATION_DAYS, STAGES, OWNERS, DOCS, LESSONS, CRITERIA, MOODS, MANAGERS, START_TODAY, PALM, addDays, daysBetween,
-    receive, complete, reopen, tick, nudge, setMood, latestMood, sign, say, waiting, attach, review, docState, currentStage, advance, isOverdue, passed, canEvaluate, stageStatus, pending, headcount, vacancy, seed };
+  const api = { PROBATION_DAYS, EVALUATE_AHEAD, STAGES, OWNERS, DOCS, LESSONS, CRITERIA, MOODS, MANAGERS, START_TODAY, PALM, addDays, daysBetween,
+    receive, complete, reopen, tick, nudge, remind, raise, answer, talking, setProfile, setMood, latestMood, sign, say, waiting, attach, review, docState, firstPay, currentStage, advance, isOverdue, passed, canEvaluate, stageStatus, pending, headcount, vacancy, seed };
   if (typeof module !== 'undefined') module.exports = api; else root.Onboarding = api;
 })(globalThis);

@@ -80,13 +80,13 @@ dl { display:grid; grid-template-columns:auto 1fr; gap:8px 24px; margin:0 0 22px
 .home3 .over,.home3 .grow { mask-image:linear-gradient(to top,#000 calc(14% + var(--p)*76% - 5%),transparent calc(14% + var(--p)*76% + 5%)); }
 .home3 .grow { animation:grow 2s cubic-bezier(.3,.1,.2,1) both; } @keyframes grow { from { --p:-.1; } to { --p:1.2; } }
 .scene { position:relative; height:540px; color:#fff; }
-.scene .home3 { position:absolute; z-index:1; right:min(6%,(100vw - 1181px)*.4); bottom:-52px; height:min(640px,44.5vw); cursor:grab; touch-action:pan-y; border-radius:40px; } .scene .home3:active { cursor:grabbing; }
+.scene .home3 { position:absolute; z-index:1; right:max(16px,min(6%,(100vw - 1181px)*.4)); bottom:-49px; height:min(640px,43.4vw); cursor:grab; touch-action:pan-y; border-radius:40px; } .scene .home3:active { cursor:grabbing; }
 
 
 .nb { white-space:nowrap; }
 .copy { position:relative; z-index:2; width:min(440px,42%); padding-top:92px; pointer-events:none; } .copy button { pointer-events:auto; padding:13px 28px; font-size:17px; } .copy h1 { font-size:54px; line-height:1.22; margin-bottom:12px; overflow-wrap:anywhere; text-shadow:0 2px 30px rgb(35 18 7/.6); } .copy p { font-size:18px; color:#ecdcc6; margin-bottom:26px; }
 .tag { position:absolute; z-index:2; right:0; top:0; width:210px; padding:16px 18px; border-radius:20px; background:rgb(58 33 19/.66); backdrop-filter:blur(14px); box-shadow:inset 0 0 0 1px rgb(224 183 124/.35); } .tag span,.tag b { display:block; line-height:1.45; } .tag span { font-size:14px; color:#e3cfb6; } .tag b { font-size:18px; text-wrap:balance; } .tag i { display:block; height:6px; margin:10px 0 6px; border-radius:3px; background:rgb(255 255 255/.18); overflow:hidden; } .tag u { display:block; height:100%; background:var(--line); }
-.hint { position:absolute; z-index:2; right:0; bottom:40px; font-size:14px; color:#e3cfb6; pointer-events:none; }
+.hint { position:absolute; z-index:2; right:0; bottom:34px; font-size:14px; color:#e3cfb6; pointer-events:none; }
 .rail { position:relative; z-index:3; display:grid; grid-template-columns:repeat(5,1fr); margin-bottom:24px; padding:20px 10px; background:#fff; border-radius:24px; box-shadow:0 22px 50px rgb(35 18 7/.16); }
 .rail li { position:relative; display:flex; align-items:center; gap:12px; padding:0 14px; min-width:0; } .rail li + li::before { content:""; position:absolute; left:-1px; top:4px; bottom:4px; width:1px; background:var(--rule); } .rail b,.rail div span { display:block; font-size:15px; line-height:1.4; } .rail div span { font-size:13px; color:var(--soft); }
 .icon { flex:none; width:44px; height:44px; padding:10px; border-radius:50%; background:#efebe6; fill:none; stroke:#6d645d; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; } .rail .done .icon { background:var(--gold); stroke:#fff; } .rail .late .icon { background:var(--late); stroke:#fff; } .rail .here .icon { box-shadow:0 0 0 3px #fff,0 0 0 5px var(--gold); }
@@ -136,6 +136,11 @@ details:not(.review details) { border-top:1px solid var(--rule); } .card > detai
 .cal { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; margin-bottom:12px; text-align:center; } .cal b { font-size:14px; font-weight:400; color:var(--soft); } .cal i { font-style:normal; line-height:40px; border-radius:10px; } .cal .past { color:#a39a92; } .cal .has { background:var(--gold); color:#231207; font-weight:600; } .cal .now { box-shadow:inset 0 0 0 2px var(--brown); font-weight:600; }
 .tight li { padding:9px 0; } .count { min-width:28px; font-size:20px; font-weight:600; text-align:right; } .grid + .people-list { margin-top:20px; } .done-of { flex:none; font-size:15px; color:var(--soft); }
 .find { display:grid; grid-template-columns:minmax(0,1fr) 230px; gap:16px; } .none { margin-top:12px; }
+
+/* ข้อมูลที่กรอกเอง และเรื่องที่หัวหน้าขอคุยกับ HR */
+.b-profile { grid-column:1/-1; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px 20px; } .b-profile h2 { margin-bottom:4px; } .b-profile p { margin:0; }
+.grid + .profile { margin-top:20px; } .fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:0 20px; } dd { overflow-wrap:anywhere; }
+.concern { margin-top:20px; padding-top:18px; border-top:1px solid var(--rule); } .concern label { margin-bottom:10px; } .told { padding:12px 16px; border-radius:12px; background:var(--gold-soft); overflow-wrap:anywhere; }
 
 /* แนะนำระบบใต้หน้าเข้าสู่ระบบ */
 .cue { position:absolute; right:calc(min(480px,50vw) + 3vw); bottom:28px; box-shadow:0 10px 30px rgb(35 18 7/.4); }

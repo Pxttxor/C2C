@@ -1,5 +1,5 @@
 const L = Onboarding;
-const KEY = 'onboarding-demo-v4';
+const KEY = 'onboarding-demo-v5';
 const $ = (id) => document.getElementById(id);
 
 // db ใช้ร่วมกันทุกแท็บ (localStorage) ส่วน me เป็นของแท็บนี้ (sessionStorage) จึงเปิดสองบัญชีพร้อมกันได้
@@ -89,21 +89,35 @@ function stage(p, { title, text, button }) {
 }
 
 // ---------- ไฟล์แนบ เก็บใน IndexedDB ของเบราว์เซอร์ ----------
+// รอจนบันทึกเสร็จจริง ไม่อย่างนั้นไฟล์ที่อ่านไม่ได้จะขึ้นว่าส่งแล้ว
 const files = new Promise((ok, no) => {
   const r = indexedDB.open(KEY, 1);
   r.onupgradeneeded = () => r.result.createObjectStore('files');
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
 });
 files.catch(() => {});
-const store = async (mode, fn) => { const s = (await files).transaction('files', mode).objectStore('files'); return new Promise((ok, no) => { const r = fn(s); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); };
+const store = async (mode, fn) => { const t = (await files).transaction('files', mode); return new Promise((ok, no) => { const r = fn(t.objectStore('files')); t.oncomplete = () => ok(r.result); t.onabort = () => no(t.error); }); };
 const FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png']; // ไม่รับ HTML หรือ SVG เพราะเปิดแล้วรันสคริปต์ได้
 
 // ---------- แจ้งเตือน ----------
-function notify(to, text, page = 'home') {
-  if (to !== me.user) db.events = [...db.events, { to, text, page, on: db.today, n: (db.events.at(-1)?.n || 0) + 1 }].slice(-120);
+function notify(to, text, page = 'home', always = false) {
+  if (always || to !== me.user) db.events = [...db.events, { to, text, page, on: db.today, n: (db.events.at(-1)?.n || 0) + 1 }].slice(-120);
 }
 const myEvents = () => db.events.filter((e) => e.to === me.user).reverse();
 const unread = () => myEvents().filter((e) => e.n > (db.read[me.user] || 0)).length;
+const ownerId = (p, t) => (t.owner === 'newhire' ? p.id : t.owner === 'manager' ? p.managerId : t.owner);
+const pageOf = (t) => ({ contract: 'docs', docs: 'docs', learn: 'learn', verify: 'review', hello: 'chat', evaluate: 'evaluate' }[t.key] || 'home');
+// ของจริงรันวันละครั้ง ในเดโมรันเมื่อข้ามเวลา
+function remindAll() {
+  const { people, alerts } = L.remind(db.people, db.today);
+  db.people = people;
+  alerts.forEach(({ p, t, left }) => {
+    const text = `${left < 0 ? `เลยกำหนด ${-left} วัน` : left === 0 ? 'ครบกำหนดวันนี้' : `อีก ${left} วันครบกำหนด`}: ${t.title}`;
+    notify(ownerId(p, t), t.owner === 'newhire' ? text : `${text} (${p.name})`, pageOf(t), true);
+    if (left < 0 && t.owner !== 'hr') notify('hr', `${text} (${p.name})`, 'home', true);
+  });
+  return alerts.length;
+}
 function announce(p) {
   ['it', 'admin', 'payroll', 'buddy'].forEach((k) => notify(k, `มีงานใหม่ เตรียมต้อนรับ${p.name}`));
   notify(p.managerId, `${p.name} จะเข้าทีมคุณ ${date(p.startDate)}`);
@@ -169,7 +183,7 @@ function landing() {
   return `<div class="landing" id="more"><section class="wrap intro"><div><h2>ได้งานแล้ว<br>ยังมีอีกหลายเรื่องให้เตรียม</h2><p>ระบบพาพนักงานใหม่ไปทีละขั้น จนผ่านทดลองงาน ทุกฝ่ายเห็นตรงกันว่าอะไรเสร็จแล้ว และกำลังรอใคร</p></div>
       <ul>${HELPS.map(([i, a, b]) => `<li>${svg(NAV_ICONS[i])}<div><b>${a}</b><p>${b}</p></div></li>`).join('')}</ul></section>
     <section class="path"><div class="wrap"><h2>บ้านเสร็จทีละส่วน ตามงานที่ทำเสร็จจริง</h2><ol>${L.STAGES.map((s, i) => `<li>${House.html(L.STAGES.map((_, j) => (j <= i ? 1 : 0)))}<span>${PATH[i][0]}</span><b>${s.title}</b><p>${PATH[i][1]}</p></li>`).join('')}</ol></div></section>
-    <section class="wrap roles"><h2>เปิดมาแล้วเจองานของตัวเอง</h2><ul>${ROLES.map(([a, b]) => `<li><b>${a}</b><p>${b}</p></li>`).join('')}</ul><button class="gold" data-act="top">เลือกบัญชีเพื่อเริ่ม</button></section></div>`;
+    <section class="wrap roles"><h2>เปิดมาแล้วเจองานของตัวเอง</h2><ul>${ROLES.map(([a, b]) => `<li><b>${a}</b><p>${b}</p></li>`).join('')}</ul><button class="gold" data-act="top">เข้าสู่ระบบเพื่อเริ่ม</button></section></div>`;
 }
 
 // ---------- พนักงานใหม่ ----------
@@ -179,11 +193,11 @@ function todos(p) {
     !task(p, 'contract').doneOn && ['เซ็นสัญญาจ้าง', due(task(p, 'contract')), 'docs', 'เซ็นสัญญา'],
     back.length && [`ส่งใหม่: ${back.join(', ')}`, '<span class="bad">HR ส่งกลับมาให้แก้</span>', 'docs', 'ดูเหตุผล'],
     !docs.doneOn && !back.length && [`ส่งเอกสารอีก ${docs.list.length - docs.ticked.length} รายการ`, due(docs), 'docs', 'ส่งเอกสาร'],
-    n <= 0 && !learn.doneOn && [`เรียนอีก ${learn.list.length - learn.ticked.length} บท`, due(learn), 'learn', 'เรียนต่อ'],
+    n <= 0 && !learn.doneOn && [`เรียนอีก ${learn.list.length - learn.ticked.length} บท`, due(learn), 'learn', learn.ticked.length ? 'เรียนต่อ' : 'เริ่มเรียน'],
   ].filter(Boolean);
 }
 
-const benefitDates = (p) => { const end = L.addDays(p.startDate, L.PROBATION_DAYS - 1); return [['ประกันสังคม', p.startDate], ['เงินเดือนรอบแรก', `${p.startDate.slice(0, 7)}-28`], ['ประกันกลุ่ม', end], ['กองทุนสำรองเลี้ยงชีพ', end], ['ลาพักร้อน', L.addDays(p.startDate, 365)]]; };
+const benefitDates = (p) => { const end = L.addDays(p.startDate, L.PROBATION_DAYS - 1); return [['ประกันสังคม', p.startDate], ['เงินเดือนรอบแรก', L.firstPay(p.startDate)], ['ประกันกลุ่ม', end], ['กองทุนสำรองเลี้ยงชีพ', end], ['ลาพักร้อน', L.addDays(p.startDate, 365)]]; };
 const benefitRows = (list) => `<ul class="list">${list.map(([x, d]) => row(x, date(d), d <= db.today ? chip('ใช้ได้แล้ว', 'ok') : chip(`อีก ${L.daysBetween(db.today, d)} วัน`))).join('')}</ul>`;
 const ABOUT = ['เรื่องไหนควรถามใคร', 'เงินเข้าทางไหน สวัสดิการเริ่มเมื่อไร', 'ลาป่วย ลากิจ หรือมาสาย ต้องบอกใคร', 'ดูแลรหัสผ่านและข้อมูลลูกค้าอย่างไร'];
 // ส่วนล่างของหน้าแรก: วันสำคัญ คนที่ช่วยได้ บทเรียน สวัสดิการ
@@ -195,16 +209,26 @@ function hireMore(p) {
   const past = [['contract', 'เซ็นสัญญา'], ['orient', 'เริ่มงานวันแรก'], ['learn', 'เรียนครบ 4 บท'], ['evaluate', 'ผ่านทดลองงาน']].map(([k, x]) => [task(p, k), x]).filter(([t]) => t.doneOn).map(([t, x]) => [t.doneOn, x, 'เสร็จแล้ว']);
   const people = [[STAFF.buddy[0], 'Buddy', 'เรื่องทั่วไปในที่ทำงาน'], [boss(p).name, 'หัวหน้างาน', 'งานและเป้าหมาย'], [STAFF.hr[0], 'HR', 'สัญญา เอกสาร และสวัสดิการ']];
   const learn = task(p, 'learn'), open = daysLeft(p) <= 0;
-  return `<section class="card b-dates"><h2>${dates.length ? 'วันสำคัญของคุณ' : 'เส้นทางที่ผ่านมา'}</h2>${agenda(dates.length ? dates.map(([d, a, b]) => [d, a, bits(away(d), b)]) : past)}</section>
+  return `${p.profile ? '' : `<section class="card b-profile"><div><h2>เล่าให้ทีมรู้จักคุณ</h2><p class="note">ชื่อเล่น ที่อยู่ และคนที่ติดต่อได้เมื่อมีเหตุฉุกเฉิน ใช้เวลาไม่กี่นาที</p></div>${go('docs', 'กรอกข้อมูล', 'soft')}</section>`}<section class="card b-dates"><h2>${dates.length ? 'วันสำคัญของคุณ' : 'เส้นทางที่ผ่านมา'}</h2>${agenda(dates.length ? dates.map(([d, a, b]) => [d, a, bits(away(d), b)]) : past)}</section>
       <section class="card b-people"><h2>มีเรื่องอะไร ถามใครดี</h2><ul class="list">${people.map(([n, r, x]) => `<li>${avatar(n)}<div><b>${x}</b><span>${bits(n, r)}</span></div></li>`).join('')}</ul></section>
       <section class="card b-learn"><h2>บทเรียนสั้น ${learn.ticked.length}/${learn.list.length}</h2><ul class="list">${L.LESSONS.map((x, i) => row(x, ABOUT[i], learn.ticked.includes(x) ? chip('จบแล้ว', 'ok') : open ? `<button class="soft" data-act="lesson" data-i="${i}">เริ่มเรียน</button>` : '')).join('')}</ul>${open ? '' : `<p class="note after">เปิดให้เรียนในวันแรก ${date(p.startDate)}</p>`}</section>
       <section class="card b-ben"><h2>สวัสดิการที่จะได้ใช้</h2>${benefitRows(benefitDates(p).slice(0, 4))}<p class="note after">เป็นวันที่สมมติ จนกว่า HR จะยืนยันนโยบาย</p></section>`;
 }
 
+// ชื่อเล่นทีมเห็นได้ ส่วนที่อยู่และผู้ติดต่อฉุกเฉินเห็นเฉพาะเจ้าตัวกับ HR
+const PROFILE = [['nickname', 'ชื่อเล่น', 'เช่น ปาล์ม', 30], ['address', 'ที่อยู่ปัจจุบัน', 'เช่น 99/1 ถนนตัวอย่าง กรุงเทพฯ', 160], ['contact', 'ผู้ติดต่อฉุกเฉิน', 'ชื่อและนามสกุล', 60], ['relation', 'เกี่ยวข้องเป็น', 'เช่น แม่ พี่ เพื่อน', 30], ['phone', 'เบอร์โทรผู้ติดต่อ', 'เช่น 0800000000', 12]];
+const called = (p) => `${esc(p.name)}${p.profile ? ` (${esc(p.profile.nickname)})` : ''}`;
+const profileList = (p) => `<dl>${PROFILE.map(([k, x]) => `<dt>${x}</dt><dd>${esc(p.profile[k])}</dd>`).join('')}</dl>`;
+let editing = false;
+function profileCard(p) {
+  return `<section class="card profile"><h2>ข้อมูลของคุณ</h2>${p.profile && !editing ? `${profileList(p)}<button class="soft" data-act="editProfile">แก้ไข</button>`
+    : `<p class="note">ชื่อเล่นทีมเห็นได้ ส่วนที่อยู่และผู้ติดต่อฉุกเฉินเห็นเฉพาะ HR เดโมนี้ใช้ข้อมูลสมมติเท่านั้น</p><form data-form="profile"><div class="fields">${PROFILE.map(([k, x, hint, max]) => `<label>${x}<input name="${k}" maxlength="${max}" placeholder="${hint}" autocomplete="off" ${k === 'phone' ? 'inputmode="tel"' : ''} value="${esc(p.profile?.[k] || '')}" required></label>`).join('')}</div><button>บันทึกข้อมูล</button></form>`}</section>`;
+}
+
 const hire = {
   home(p) {
     const n = daysLeft(p), todo = todos(p), now = L.currentStage(p, db.today), next = L.pending([p], db.today).map((x) => x.t).find((t) => t.owner !== 'newhire'), prep = p.tasks.filter((t) => t.stage === 1 && t.key !== 'hello');
-    const title = L.passed(p) ? `ยินดีด้วย${first(p)}<br>คุณผ่านแล้ว` : n > 0 ? `อีก ${n} วัน<br>เจอกันวันแรก` : n === 0 ? `ยินดีต้อนรับ${first(p)}<br>วันนี้วันแรกของคุณ` : `วันที่ ${1 - n}<br>ของคุณกับทีม`;
+    const title = L.passed(p) ? `ยินดีด้วย${first(p)}<br>คุณผ่านแล้ว` : n > 0 ? `อีก ${n} วัน<br>เจอกันวันแรก` : n === 0 ? `ยินดีต้อนรับ${first(p)}<br>วันแรกของคุณ` : `วันที่ ${1 - n}<br>ของคุณกับทีม`;
     const last = p.messages.at(-1);
     const text = todo.length ? `เหลือ ${todo.length} เรื่องที่รอคุณ` : L.passed(p) ? 'ผ่านทดลองงานเรียบร้อย บ้านของคุณพร้อมเข้าอยู่' : 'คุณทำครบแล้ว ที่เหลือทีมดูแลให้';
     return `${stage(p, { title, text, button: todo[0] ? go(todo[0][2], todo[0][3], 'gold') : n >= 0 ? go('day1', 'ดูแผนวันแรก', 'gold') : go('benefits', 'ดูสวัสดิการของฉัน', 'gold') })}
@@ -223,7 +247,7 @@ const hire = {
         ${c.doneOn ? `${p.signature ? signature(p) : ''}<p class="good">เซ็นแล้ว ${date(c.doneOn)}</p>`
     : `<form data-form="sign"><label for="pad">วาดลายเซ็นในกรอบ</label><canvas id="pad"></canvas><label>หรือพิมพ์ชื่อและนามสกุล<input name="name" autocomplete="off" placeholder="${esc(p.name)}"></label><div class="actions"><button>เซ็นสัญญา</button><button type="button" class="soft" data-act="clearPad">ล้างลายเซ็น</button></div></form>`}</section>
       <section class="card"><h2>เอกสาร ${d.ticked.length}/${d.list.length}</h2><p class="note">PDF, JPG หรือ PNG ไม่เกิน 10 MB ส่งภายใน ${date(d.due)}</p>
-        <ul class="list">${L.DOCS.map((x) => { const s = L.docState(p, x), f = p.files[x]; return row(x, s === 'returned' ? `<span class="bad">${esc(f.reason)}</span>` : f?.name ? `${esc(f.name)}, ${size(f.size)}` : s === 'none' ? 'ยังไม่มีไฟล์' : 'ส่งแล้ว', `${s === 'none' ? '' : chip(...text[s])}${s === 'ok' ? '' : `<label class="upload">${s === 'none' ? 'เลือกไฟล์' : 'เปลี่ยนไฟล์'}<input type="file" data-doc="${x}" accept=".pdf,.jpg,.jpeg,.png" aria-label="เลือกไฟล์${x}"></label>`}`); }).join('')}</ul></section></div>`;
+        <ul class="list">${L.DOCS.map((x) => { const s = L.docState(p, x), f = p.files[x]; return row(x, s === 'returned' ? `<span class="bad">${esc(f.reason)}</span>` : f?.name ? `${esc(f.name)}, ${size(f.size)}` : s === 'none' ? 'ยังไม่มีไฟล์' : 'ส่งแล้ว', `${s === 'none' ? '' : chip(...text[s])}${s === 'ok' ? '' : `<label class="upload">${s === 'none' ? 'เลือกไฟล์' : 'เปลี่ยนไฟล์'}<input type="file" data-doc="${x}" accept=".pdf,.jpg,.jpeg,.png" aria-label="เลือกไฟล์${x}"></label>`}`); }).join('')}</ul></section></div>${profileCard(p)}`;
   },
   day1(p) {
     const plan = [['8.30', `เจอ${STAFF.buddy[0].split(' ')[0]} Buddy ของคุณ`, 'ที่ล็อบบี้ ไม่ต้องเดินหาเอง'], ['9.00', 'รับบัตรพนักงานและโน้ตบุ๊ก', 'IT ช่วยเข้าใช้งานครั้งแรก'], ['10.00', 'ปฐมนิเทศแบบสั้น', 'เรื่องที่เหลือเรียนเองได้ในเดือนแรก'], ['12.00', 'กินข้าวกับทีม', 'Buddy ไปด้วย'], ['13.30', 'คุยแผนสัปดาห์แรก', `กับ${boss(p).name} หัวหน้างานของคุณ`]];
@@ -260,7 +284,7 @@ const signature = (p) => (p.signature.startsWith('data:image/png') ? `<img class
 const who = (from, p) => (from === 'newhire' ? [p.name, 'พนักงานใหม่'] : STAFF[from]);
 function thread(p) {
   const mine = role() === 'newhire' ? 'newhire' : me.user;
-  return `<section class="card thread"><h2>${role() === 'newhire' ? `${STAFF.buddy[0].split(' ')[0]} (Buddy) และ HR` : esc(p.name)}</h2><div class="messages">${p.messages.map((m) => `<div class="msg ${m.from === mine ? 'mine' : ''}">${m.from === mine ? '' : avatar(who(m.from, p)[0])}<div><p>${esc(m.text)}</p><span>${m.from === mine ? '' : `${esc(who(m.from, p)[0])}, `}${date(m.on)}</span></div></div>`).join('') || empty('ยังไม่มีข้อความ เริ่มทักก่อนได้เลย')}</div>
+  return `<section class="card thread"><h2>${role() === 'newhire' ? `${STAFF.buddy[0].split(' ')[0]} (Buddy) และ HR` : called(p)}</h2><div class="messages">${p.messages.map((m) => `<div class="msg ${m.from === mine ? 'mine' : ''}">${m.from === mine ? '' : avatar(who(m.from, p)[0])}<div><p>${esc(m.text)}</p><span>${m.from === mine ? '' : `${esc(who(m.from, p)[0])}, `}${date(m.on)}</span></div></div>`).join('') || empty('ยังไม่มีข้อความ เริ่มทักก่อนได้เลย')}</div>
     <form class="compose" data-form="say" data-id="${p.id}"><input name="text" maxlength="300" aria-label="ข้อความ" placeholder="พิมพ์ข้อความ" autocomplete="off" required><button>ส่ง</button></form></section>`;
 }
 function staffChat() {
@@ -273,10 +297,12 @@ function staffChat() {
 function hrHome() {
   const all = L.pending(db.people, db.today), late = all.filter((x) => x.late), todo = all.filter((x) => x.t.due <= db.today);
   const worried = db.people.filter((p) => L.latestMood(p) === 0 && !L.passed(p));
-  const act = ({ p, t }) => (t.key === 'verify' ? go('review', 'ตรวจเอกสาร', 'soft') : t.owner === 'hr' ? doneForm(p, t) : t.nudged ? chip('เตือนแล้ว') : `<button class="soft" data-act="nudge" data-id="${p.id}" data-key="${t.key}">เตือน${/^[A-Z]/.test(L.OWNERS[t.owner]) ? ' ' : ''}${L.OWNERS[t.owner]}</button>`);
-  return `<div class="head"><div><h1>${late.length ? `${late[0].t.title.replace('เตรียม', '')}ของ${first(late[0].p)}เลยกำหนด ${L.daysBetween(late[0].t.due, db.today)} วัน` : 'ทุกคนเป็นไปตามแผน'}</h1><p class="lead">พนักงานใหม่ ${db.people.length} คน${worried.length ? ` ${worried.map(first).join(' และ ')}บอกว่ากำลังกังวล` : ''}</p></div>${go('add', 'เพิ่มพนักงานใหม่', 'gold')}</div>
+  const talks = db.people.filter(L.talking);
+  const act = ({ p, t }) => (t.key === 'evaluate' && L.talking(p) ? chip('รอ HR คุย', 'wait') : t.key === 'verify' ? go('review', 'ตรวจเอกสาร', 'soft') : t.owner === 'hr' ? doneForm(p, t) : t.nudged ? chip('เตือนแล้ว') : `<button class="soft" data-act="nudge" data-id="${p.id}" data-key="${t.key}">เตือน${/^[A-Z]/.test(L.OWNERS[t.owner]) ? ' ' : ''}${L.OWNERS[t.owner]}</button>`);
+  return `<div class="head"><div><h1>${late.length ? `${late[0].t.title.replace('เตรียม', '')}ของ${first(late[0].p)}เลยกำหนด ${L.daysBetween(late[0].t.due, db.today)} วัน` : talks.length ? `หัวหน้างานขอคุยเรื่อง${first(talks[0])}` : 'ทุกคนเป็นไปตามแผน'}</h1><p class="lead">พนักงานใหม่ ${db.people.length} คน${worried.length ? ` ${worried.map(first).join(' และ ')}บอกว่ากำลังกังวล` : ''}</p></div>${go('add', 'เพิ่มพนักงานใหม่', 'gold')}</div>
     ${person(L.PALM.id) ? '' : `<section class="incoming">${avatar(L.PALM.name)}<div><b>Manpower ส่งพนักงานใหม่มา 1 คน</b><span>${L.PALM.name}, ${L.PALM.position}, เริ่มงาน ${date(L.PALM.startDate)}</span></div><button class="gold" data-act="accept">รับเข้าระบบ</button></section>`}
     <section class="street" aria-label="พนักงานใหม่ทุกคน">${db.people.map((p) => { const l = lateTasks(p).length; return `<button data-act="open" data-id="${p.id}">${homeOf(p)}<span class="plate"><b>${esc(p.name)}</b><span>${when(p)}</span>${segments(p)}${l ? chip(`เลยกำหนด ${l} งาน`, 'late') : L.latestMood(p) === 0 && !L.passed(p) ? chip('กำลังกังวล', 'wait') : ''}</span></button>`; }).join('')}</section>
+    ${talks.length ? `<section class="card strong"><h2>หัวหน้างานขอคุยเรื่องทดลองงาน</h2><ul class="list">${talks.map((p) => { const c = task(p, 'evaluate').concern; return row(esc(p.name), bits(boss(p).name, esc(c.reason)), `<form class="inline" data-form="answer" data-id="${p.id}"><input name="reply" aria-label="ผลที่คุยกันเรื่อง${first(p)}" placeholder="ผลที่คุยกัน" maxlength="160" required><button>บันทึก</button></form>`); }).join('')}</ul></section>` : ''}
     <section class="card"><h2>ต้องตามวันนี้</h2>${todo.length ? `<ul class="list">${todo.map((x) => row(x.t.title, bits(esc(x.p.name), `รอ${/^[A-Z]/.test(L.OWNERS[x.t.owner]) ? ' ' : ''}${L.OWNERS[x.t.owner]}`, due(x.t)), act(x))).join('')}</ul>` : empty('วันนี้ไม่มีงานที่ต้องตาม')}</section>
     ${hrMore(all)}`;
 }
@@ -311,10 +337,13 @@ function calendar() {
 }
 
 function hrPerson(p) {
+  const concern = task(p, 'evaluate').concern;
   return `<button class="back" data-act="page" data-page="home">กลับไปภาพรวม</button>
     ${stage(p, { title: esc(p.name), text: `${esc(p.position)}, ${boss(p).department}<br>หัวหน้างาน ${boss(p).name}<br>เริ่มงาน ${date(p.startDate)}, ${when(p)}`, button: `<button class="gold" data-act="chatWith" data-id="${p.id}">ส่งข้อความ</button>` })}
     <div class="grid wide"><div>${L.STAGES.map((s, i) => `<section class="card"><h2>${s.title}</h2><ul class="list">${p.tasks.filter((t) => t.stage === i).map((t) => row(t.title, bits(L.OWNERS[t.owner], due(t)), t.owner === 'hr' && !t.doneOn ? (t.key === 'verify' ? go('review', 'ตรวจเอกสาร', 'soft') : doneForm(p, t)) : t.doneOn ? chip('เสร็จ', 'ok') : '')).join('')}</ul></section>`).join('')}</div>
     <div><section class="card"><h2>ความรู้สึกแต่ละช่วง</h2><ul class="list">${L.STAGES.map((s, i) => row(s.name, p.moods[i] === undefined ? 'ยังไม่ตอบ' : L.MOODS[p.moods[i]], p.moods[i] === undefined ? '' : `<span class="mood m${p.moods[i]}">${face(p.moods[i])}</span>`)).join('')}</ul></section>
+    ${concern ? `<section class="card"><h2>เรื่องที่หัวหน้างานขอคุย</h2><p>${esc(concern.reason)}</p><p class="note">${concern.reply ? `ผลที่คุยกัน: ${esc(concern.reply)}` : 'ยังไม่ได้บันทึกผล ตอบได้ในหน้าภาพรวม'}</p></section>` : ''}
+    <section class="card"><h2>ข้อมูลที่กรอกเอง</h2>${p.profile ? profileList(p) : empty('ยังไม่ได้กรอก')}</section>
     ${p.signature ? `<section class="card"><h2>ลายเซ็นในสัญญา</h2>${signature(p)}</section>` : ''}
     <section class="card"><h2>เลื่อนวันเริ่มงาน</h2>${daysLeft(p) > 0 ? `<form data-form="move" data-id="${p.id}"><label>วันเริ่มงานใหม่<input type="date" name="date" value="${p.startDate}" min="${L.addDays(db.today, 1)}" required></label><button class="soft">เลื่อนวัน</button></form><p class="note">งานที่ยังไม่เสร็จขยับตามให้เอง</p>` : empty('เริ่มงานแล้ว จึงเลื่อนไม่ได้')}</section></div></div>`;
 }
@@ -370,13 +399,16 @@ function seats() {
 }
 function managerHome() {
   const people = myTeam(), list = L.pending(people, db.today).filter((x) => x.t.owner === 'manager');
-  return `<h1>พนักงานใหม่ในทีม ${people.length} คน</h1><p class="lead">${L.MANAGERS[me.user].department}</p>${workStats(list, 'manager')}<div class="grid wide"><div>${people.map((p) => `<section class="card member">${homeOf(p)}<div><h2>${esc(p.name)}</h2><p>${bits(esc(p.position), when(p))}</p>${segments(p)}${((ts) => (ts.length ? `<ul class="list">${ts.map((t) => row(t.title, due(t), doneForm(p, t))).join('')}</ul>` : (L.passed(p) ? empty('ผ่านทดลองงานแล้ว') : L.canEvaluate(p, db.today) ? go('evaluate', 'ประเมินทดลองงาน') : empty('เตรียมครบแล้ว เหลือประเมินเมื่อถึงเวลา'))))(p.tasks.filter((t) => t.owner === 'manager' && t.key !== 'evaluate' && !t.doneOn))}</div></section>`).join('') || `<section class="card">${empty('เมื่อ HR เพิ่มพนักงานใหม่ในทีมนี้ ชื่อจะขึ้นที่นี่')}</section>`}<div class="grid"><section class="card"><h2>กำหนดที่ใกล้ถึง</h2>${list.length ? agenda(list.slice(0, 4).map(({ p, t }) => [t.due, `${t.title}ของ${first(p)}`, due(t)])) : empty('ยังไม่มีกำหนดที่ต้องเตรียม')}</section>${history(people, 'manager')}</div></div>${seats()}</div>`;
+  const ready = people.filter((p) => !L.passed(p) && !L.talking(p) && L.canEvaluate(p, db.today));
+  return `<h1>พนักงานใหม่ในทีม ${people.length} คน</h1><p class="lead">${L.MANAGERS[me.user].department}</p>${ready.length ? `<section class="card strong"><h2>ถึงเวลาประเมินทดลองงาน</h2><ul class="list">${ready.map((p) => { const t = task(p, 'evaluate'), n = L.daysBetween(db.today, t.due); return row(esc(p.name), bits(n > 0 && away(t.due), due(t)), go('evaluate', 'เปิดแบบประเมิน')); }).join('')}</ul></section>` : ''}${workStats(list, 'manager')}<div class="grid wide"><div>${people.map((p) => `<section class="card member">${homeOf(p)}<div><h2>${called(p)}</h2><p>${bits(esc(p.position), when(p))}</p>${segments(p)}${((ts) => (ts.length ? `<ul class="list">${ts.map((t) => row(t.title, due(t), doneForm(p, t))).join('')}</ul>` : (L.passed(p) ? empty('ผ่านทดลองงานแล้ว') : L.talking(p) ? chip('รอคุยกับ HR', 'wait') : L.canEvaluate(p, db.today) ? go('evaluate', 'ประเมินทดลองงาน') : empty('เตรียมครบแล้ว เหลือประเมินเมื่อถึงเวลา'))))(p.tasks.filter((t) => t.owner === 'manager' && t.key !== 'evaluate' && !t.doneOn))}</div></section>`).join('') || `<section class="card">${empty('เมื่อ HR เพิ่มพนักงานใหม่ในทีมนี้ ชื่อจะขึ้นที่นี่')}</section>`}<div class="grid"><section class="card"><h2>กำหนดที่ใกล้ถึง</h2>${list.length ? agenda(list.slice(0, 4).map(({ p, t }) => [t.due, `${t.title}ของ${first(p)}`, due(t)])) : empty('ยังไม่มีกำหนดที่ต้องเตรียม')}</section>${history(people, 'manager')}</div></div>${seats()}</div>`;
 }
 function managerEvaluate() {
   return `<h1>ประเมินทดลองงาน</h1><div class="grid wide"><div>${myTeam().map((p) => {
-    const e = task(p, 'evaluate');
-    const body = e.doneOn ? '<p class="good">ผ่านทดลองงานแล้ว</p>' : !L.canEvaluate(p, db.today) ? `<p>เปิดให้ประเมิน ${date(L.addDays(e.due, -7))} ก่อนครบกำหนด 7 วัน</p>`
-      : `<p>ครบกำหนด ${date(e.due)} เลือกข้อที่ทำได้ตามที่คาดไว้</p><div class="ticks">${e.list.map((x) => `<label><input type="checkbox" data-tick="evaluate" data-id="${p.id}" value="${x}" ${e.ticked.includes(x) ? 'checked' : ''}>${x}</label>`).join('')}</div><div class="actions"><button data-act="done" data-id="${p.id}" data-key="evaluate" ${e.ticked.length < e.list.length ? 'disabled' : ''}>ยืนยันว่าผ่าน</button><button class="soft" data-act="consult" data-id="${p.id}">ขอคุยกับ HR</button></div>`;
+    const e = task(p, 'evaluate'), c = e.concern;
+    const body = e.doneOn ? '<p class="good">ผ่านทดลองงานแล้ว</p>' : !L.canEvaluate(p, db.today) ? `<p>เปิดให้ประเมิน ${date(L.addDays(e.due, -L.EVALUATE_AHEAD))} ก่อนครบกำหนด ${L.EVALUATE_AHEAD} วัน</p>`
+      : L.talking(p) ? `${chip('รอคุยกับ HR', 'wait')}<p class="after">${esc(c.reason)}</p><p class="note">ส่งให้ HR แล้ว ${date(c.on)} ตำแหน่งนี้ยังไม่นับว่าเต็ม และพนักงานใหม่ไม่เห็นข้อความนี้</p>`
+      : `${c ? `<p class="told"><b>ผลที่คุยกับ HR</b> ${esc(c.reply)}</p>` : ''}<p>ครบกำหนด ${date(e.due)} เลือกข้อที่ทำได้ตามที่คาดไว้</p><div class="ticks">${e.list.map((x) => `<label><input type="checkbox" data-tick="evaluate" data-id="${p.id}" value="${x}" ${e.ticked.includes(x) ? 'checked' : ''}>${x}</label>`).join('')}</div><div class="actions"><button data-act="done" data-id="${p.id}" data-key="evaluate" ${e.ticked.length < e.list.length ? 'disabled' : ''}>ยืนยันว่าผ่าน</button></div>
+        <form class="concern" data-form="concern" data-id="${p.id}"><label>ยังไม่พร้อมยืนยัน คุยกับ HR ก่อน<input name="reason" maxlength="160" placeholder="เช่น งานยังไม่ตามเป้า อยากขอคำแนะนำ" autocomplete="off" required></label><button class="soft">ส่งให้ HR</button></form>`;
     return `<section class="card member">${homeOf(p)}<div><h2>${esc(p.name)}</h2>${body}</div></section>`;
   }).join('') || `<section class="card">${empty('ยังไม่มีพนักงานใหม่ในทีมนี้')}</section>`}</div>${seats()}</div>`;
 }
@@ -395,11 +427,13 @@ function shell(content) {
     <main><p class="today">${new Date(db.today).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</p>${content}</main><footer>ใช้ข้อมูลสมมติ ไม่ใช่ระบบทางการของ<span class="nb">ศุภาลัย</span></footer></div>`;
 }
 
+// วันที่ข้ามไปได้: 5 ช่วง และวันที่ระบบเตือนหัวหน้าให้ประเมิน
+const JUMPS = [...L.STAGES.map((s) => [s.name, s.offset]), [`วันที่ ${L.PROBATION_DAYS - L.EVALUATE_AHEAD}`, L.PROBATION_DAYS - 1 - L.EVALUATE_AHEAD]].sort((a, b) => a[1] - b[1]);
 // สำหรับคนนำเสนอเท่านั้น เปิดด้วย F2 หรือจากเมนูบัญชี
 function presenterPanel() {
   const base = person(presenterBase) || person(me.user) || person(L.PALM.id) || db.people.at(-1);
   return `<b>ข้ามเวลา</b><select id="base" aria-label="นับจากวันเริ่มงานของ">${db.people.map((p) => `<option value="${p.id}" ${p === base ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
-    ${L.STAGES.map((s) => { const d = L.addDays(base.startDate, s.offset); return `<button data-act="jump" data-day="${d}" ${d <= db.today ? 'disabled' : ''}>${s.name}</button>`; }).join('')}<button data-act="reset">เริ่มใหม่ทั้งหมด</button><button data-act="presenter">ปิด</button>`;
+    ${JUMPS.map(([name, offset]) => { const d = L.addDays(base.startDate, offset); return `<button data-act="jump" data-day="${d}" ${d <= db.today ? 'disabled' : ''}>${name}</button>`; }).join('')}<button data-act="reset">เริ่มใหม่ทั้งหมด</button><button data-act="presenter">ปิด</button>`;
 }
 let presenterBase = null;
 
@@ -449,7 +483,7 @@ function setupPad() {
 let timer;
 function toast(text) { $('toast').textContent = text; $('toast').classList.add('show'); clearTimeout(timer); timer = setTimeout(() => $('toast').classList.remove('show'), 3000); }
 
-const open = (page, id = null) => { me.page = page; me.open = id; scrollTo(0, 0); };
+const open = (page, id = null) => { editing = false; me.page = page; me.open = id; scrollTo(0, 0); };
 function addHire(h) { db.people = L.receive(db.people, h); presenterBase = h.id; announce(h); }
 
 const calm = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
@@ -473,9 +507,9 @@ const actions = {
   nudge: (d) => {
     const p = person(d.id), t = task(p, d.key);
     db.people = L.nudge(db.people, d.id, d.key);
-    notify(t.owner === 'newhire' ? p.id : t.owner === 'manager' ? p.managerId : t.owner, `HR ขอให้รีบ: ${t.title}${t.owner === 'newhire' ? '' : ` (${p.name})`}`, t.owner === 'newhire' ? 'docs' : 'home'); toast('ส่งการเตือนแล้ว');
+    notify(ownerId(p, t), `HR ขอให้รีบ: ${t.title}${t.owner === 'newhire' ? '' : ` (${p.name})`}`, pageOf(t)); toast('ส่งการเตือนแล้ว');
   },
-  consult: (d) => { notify('hr', `${myName()} ขอคุยเรื่องทดลองงานของ${person(d.id).name}`); toast('แจ้ง HR แล้ว'); },
+  editProfile: () => { editing = true; },
   mood: (d) => { db.people = L.setMood(db.people, me.user, Number(d.stage), Number(d.mood)); if (d.mood === '0') notify('hr', `${myName()} กำลังกังวล ลองทักไปคุย`, 'chat'); toast('บันทึกแล้ว'); },
   lesson: (d) => open('learn', Number(d.i)),
   quiz: (d) => {
@@ -490,7 +524,7 @@ const actions = {
     if (tab) tab.location = URL.createObjectURL(blob);
   },
   approve: (d) => { db.people = L.review(db.people, d.id, d.doc, '', db.today); if (task(person(d.id), 'verify').doneOn) notify(d.id, 'เอกสารของคุณผ่านครบแล้ว', 'docs'); },
-  jump: (d) => { db.today = d.day; db.people = L.advance(db.people, db.today); toast(`วันนี้คือ ${date(db.today)}`); },
+  jump: (d) => { db.today = d.day; db.people = L.advance(db.people, db.today); const n = remindAll(); toast(`วันนี้คือ ${date(db.today)}${n ? ` ระบบเตือน ${n} เรื่อง` : ''}`); },
   reset: () => { try { localStorage.removeItem(EMAIL_KEY); } catch { /* ไม่มีพื้นที่เก็บก็ไม่มีอะไรต้องลบ */ } gate = freshGate(); db = freshDb(); me = { user: null, page: 'home', open: null }; presenter = false; strokes = []; presenterBase = null; scrollTo(0, 0); store('readwrite', (s) => s.clear()).catch(() => {}); toast('กลับไปที่ข้อมูลเริ่มต้นแล้ว'); },
 };
 
@@ -535,6 +569,20 @@ const forms = {
     addHire({ id, name, position, managerId: v.managerId, startDate: v.startDate, addedOn: db.today }); open('home', id); toast('เพิ่มแล้ว ทุกฝ่ายได้งานของตัวเอง'); return true;
   },
   done: (d, v) => { const note = v.note.trim(); if (!note) return false; db.people = L.complete(db.people, d.id, d.key, db.today, note); notify(d.id, `${task(person(d.id), d.key).title}เสร็จแล้ว`, 'day1'); return true; },
+  profile: (d, v) => {
+    const profile = Object.fromEntries(PROFILE.map(([k]) => [k, v[k].trim()])), phone = profile.phone.replace(/[\s-]/g, '');
+    if (Object.values(profile).some((x) => !x)) return toast('กรอกให้ครบทุกช่องก่อน');
+    if (!/^0\d{8,9}$/.test(phone)) return toast('เบอร์โทรต้องขึ้นต้นด้วย 0 และมี 9 หรือ 10 ตัว');
+    db.people = L.setProfile(db.people, me.user, { ...profile, phone }); editing = false; notify('hr', `${myName()} กรอกข้อมูลส่วนตัวแล้ว`); toast('บันทึกแล้ว'); return true;
+  },
+  concern: (d, v) => {
+    const reason = v.reason.trim(); if (!reason) return false;
+    db.people = L.raise(db.people, d.id, reason, db.today); notify('hr', `${myName()} ขอคุยเรื่องทดลองงานของ${person(d.id).name}`); toast('ส่งให้ HR แล้ว'); return true;
+  },
+  answer: (d, v) => {
+    const reply = v.reply.trim(); if (!reply) return false;
+    db.people = L.answer(db.people, d.id, reply); notify(person(d.id).managerId, `HR บันทึกผลที่คุยเรื่อง${person(d.id).name}: ${reply}`, 'evaluate'); toast('บันทึกแล้ว หัวหน้างานประเมินต่อได้'); return true;
+  },
   move: (d, v) => {
     if (v.date <= db.today) return toast('เลือกวันหลังจากวันนี้');
     db.people = L.receive(db.people, { id: d.id, startDate: v.date }); notify(d.id, `วันเริ่มงานเปลี่ยนเป็น ${date(v.date)}`); announce(person(d.id)); toast('เลื่อนวันเริ่มงานแล้ว'); return true;
@@ -567,7 +615,7 @@ document.addEventListener('change', async (e) => {
     const f = el.files[0], doc = el.dataset.doc, id = me.user;
     if (!FILE_TYPES.includes(f.type)) { el.value = ''; return toast('ใช้ได้เฉพาะไฟล์ PDF, JPG หรือ PNG'); }
     if (f.size > 10485760) { el.value = ''; return toast('ไฟล์ใหญ่เกิน 10 MB'); }
-    try { await store('readwrite', (s) => s.put(f, `${id}/${doc}`)); } catch { return toast('เก็บไฟล์ไม่ได้ ลองอีกครั้ง'); }
+    try { await store('readwrite', (s) => s.put(f, `${id}/${doc}`)); } catch { el.value = ''; return toast('เก็บไฟล์ไม่ได้ ลองอีกครั้ง'); }
     db.people = L.attach(db.people, id, doc, { name: f.name, size: f.size }, db.today);
     if (task(person(id), 'docs').doneOn) notify('hr', `${person(id).name} ส่งเอกสารครบแล้ว รอตรวจ`, 'review');
     save(); render(); toast(`ส่ง${doc}แล้ว`);

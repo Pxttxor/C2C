@@ -1,6 +1,6 @@
 # สร้างและเรนเดอร์บ้านด้วย Blender (Cycles)
 #   blender -b --python tools/house.py -- <โฟลเดอร์วัสดุ Poly Haven> <โฟลเดอร์ผลลัพธ์> <งาน> [ตัวเลือก]
-#   งาน: state:มุม,...  เช่น 2:0,5:0 (state 0 = พิมพ์เขียว ... 5 = เข้าอยู่) หรือ town
+#   งาน: check (ตรวจว่าไม่มีอะไรทะลุหรือซ้อนกัน ใช้ราว 20 วินาที) หรือ state:มุม,...  เช่น 2:0,5:0 (state 0 = พิมพ์เขียว ... 5 = เข้าอยู่) หรือ town
 # หน่วยเป็นเมตร หน้าบ้านหันไปทาง -Y
 import bpy, sys, math, random, os, time
 from mathutils import Vector
@@ -121,29 +121,30 @@ def lamp(x, y, z, power, size=.5, warm=(1, .62, .3)):
     d = bpy.data.lights.new('l', 'AREA'); d.energy = power; d.color = warm; d.size = size
     o = bpy.data.objects.new('l', d); o.location = (x, y, z); STAGE[2].objects.link(o); LIGHTS.append((d, power)); return o
 
-# หลังคาปั้นหยา มีมุมลายกระเบื้องตามความลาด ครอบสัน และเชิงชาย
-def hip(x0, x1, y0, y1, z, h):
-    w, d = x1 - x0, y1 - y0; k = min(w, d) / 2
-    if w >= d: p, q = (x0 + k, (y0 + y1) / 2, z + h), (x1 - k, (y0 + y1) / 2, z + h)
-    else: p, q = ((x0 + x1) / 2, y0 + k, z + h), ((x0 + x1) / 2, y1 - k, z + h)
-    a, b_, c, e = (x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)
-    faces = [(a, b_, q, p), (b_, c, q), (c, e, p, q), (e, a, p)] if w >= d else [(a, b_, p), (b_, c, q, p), (c, e, q), (e, a, p, q)]
+# หลังคาปั้นหยาผืนเดียว ปีกหน้าลาดเท่าหลังคาใหญ่ แต่ละด้านจึงชนกันที่สันและตะเข้พอดี ไม่มีหลังคาซ้อนกัน
+def roof(x0, x1, y0, y1, wx, wy, z, slope):  # หลังใหญ่ x0..x1, y0..y1 ปีกหน้ากว้าง x0..wx ยื่นถึง wy
+    k, q = (y1 - y0) / 2, (wx - x0) / 2; ym = (y0 + y1) / 2; h = slope
+    P, Q = (x0 + k, ym, z + k * h), (x1 - k, ym, z + k * h)                         # สันใหญ่
+    R, S = (x0 + q, wy + q, z + q * h), (x0 + q, y0 + q, z + q * h)                 # สันปีก
+    a, b_, v_, c, d, e = (x0, wy, z), (wx, wy, z), (wx, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)
     v, f, uv = [], [], []
-    for F in faces:
-        i = len(v); v += F; f.append(tuple(range(i, i + len(F))))
-        o = Vector(F[0]); u = (Vector(F[1]) - o).normalized(); nrm = u.cross(Vector(F[2]) - o).normalized(); s = nrm.cross(u)
-        uv += [((Vector(P) - o).dot(u), (Vector(P) - o).dot(s)) for P in F]
+    for face in ((e, a, R, S, P), (a, b_, R), (b_, v_, S, R), (v_, c, Q, P, S), (c, d, Q), (d, e, P, Q)):  # ขอบแรกคือชายคา
+        i = len(v); v += face; f.append(tuple(range(i, i + len(face))))
+        o = Vector(face[0]); u = (Vector(face[1]) - o).normalized(); nrm = u.cross(Vector(face[2]) - o).normalized(); s = nrm.cross(u)
+        uv += [((Vector(t) - o).dot(u), (Vector(t) - o).dot(s)) for t in face]
     mesh(STAGE[1], 'roof', v, f, 'roof', uvs=uv)
-    for s, t in ((p, q), (a, p), (e, p) if w >= d else (b_, p), (b_, q) if w >= d else (e, q), (c, q)):
-        s, t = Vector(s), Vector(t); L = (t - s).length
-        if L < .05: continue
-        me = bpy.data.meshes.new('cap'); n = 8; vs = []
+    for s, t in ((P, Q), (R, S), (a, R), (b_, R), (S, P), (e, P), (c, Q), (d, Q), (v_, S)):
+        GHOST[1].append((s, t))
+        if s is v_: continue  # ตะเข้รางเป็นร่อง ไม่มีครอบ
+        s, t = Vector(s), Vector(t); n = 8; vs = []
         ax = (t - s).normalized(); sd = ax.cross(Vector((0, 0, 1))).normalized(); up = sd.cross(ax)
-        for P in (s, t): vs += [P + sd * math.cos(math.pi * i / (n - 1)) * .11 + up * math.sin(math.pi * i / (n - 1)) * .08 for i in range(n)]
-        mesh(STAGE[1], 'cap', vs, [(i, i + 1, i + n + 1, i + n) for i in range(n - 1)], 'trim'); GHOST[1].append((tuple(s), tuple(t)))
-    box(1, 'white', x0 - .03, x1 + .03, y0 - .03, y1 + .03, z - .2, z - .005, .01, True)
-    box(1, 'trim', x0 - .1, x1 + .1, y0 - .1, y0 - .02, z - .1, z + .03); box(1, 'trim', x0 - .1, x1 + .1, y1 + .02, y1 + .1, z - .1, z + .03)
-    box(1, 'trim', x0 - .1, x0 - .02, y0 - .1, y1 + .1, z - .1, z + .03); box(1, 'trim', x1 + .02, x1 + .1, y0 - .1, y1 + .1, z - .1, z + .03)
+        for p in (s, t): vs += [p + sd * math.cos(math.pi * i / (n - 1)) * .11 + up * math.sin(math.pi * i / (n - 1)) * .08 for i in range(n)]
+        mesh(STAGE[1], 'cap', vs, [(i, i + 1, i + n + 1, i + n) for i in range(n - 1)] + [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))], 'trim')  # ปิดปลายครอบสันทั้งสองข้าง
+    box(1, 'white', x0 - .03, x1 + .03, y0 - .03, y1 + .03, z - .2, z - .005, 0); box(1, 'white', x0 - .03, wx + .03, wy - .03, y0 - .03, z - .2, z - .005, 0)
+    rim = [a, b_, v_, c, d, e]
+    for s, t in zip(rim, rim[1:] + rim[:1]): GHOST[1] += [(s, t), ((*s[:2], z - .2), (*t[:2], z - .2))]
+    for x, y, X, Y in ((x0 - .1, wy - .1, wx + .1, wy + .01), (wx - .01, wy + .01, wx + .1, y0 + .01), (wx + .1, y0 - .1, x1 + .1, y0 + .01), (x1 - .01, y0 + .01, x1 + .1, y1 - .01), (x0 - .1, y1 - .01, x1 + .1, y1 + .1), (x0 - .1, wy + .01, x0 + .01, y1 - .01)):
+        box(1, 'trim', x, X, y, Y, z - .1, z + .03, 0)
 
 # ---------- 1 ฐานบ้าน ----------
 F = .3  # ระดับพื้น
@@ -156,30 +157,29 @@ for x, y in ((-5.13, -3.33), (.27, -3.33), (5.13, -3.33), (.27, .3), (5.13, .3),
 # ---------- 2 โครงสร้าง ผนัง หลังคา ----------
 U, T = 3.35, 6.35  # พื้นชั้นสอง / ใต้หลังคา
 wall('white', 'x', .1, 5.3, F, U, -3.5, .18, [(.75, 1.85, F, 2.75), (2.5, 4.9, F + .1, 2.75)])
-wall('sand', 'y', -3.5, 4.1, F, U, .1, .18)
-wall('white', 'y', -3.32, 4.1, F, U, 5.12, .18, [(-2.4, -.4, 1.1, 2.7), (1.2, 2.9, 1.1, 2.7)])
+wall('sand', 'y', -3.32, 3.92, F, U, .1, .18)  # เริ่มหลังผนังหน้า ถ้าอยู่ระนาบเดียวกันจะเป็นแถบดำ
+wall('white', 'y', -3.32, 3.92, F, U, 5.12, .18, [(-2.4, -.4, 1.1, 2.7), (1.2, 2.9, 1.1, 2.7)])
 wall('white', 'x', -5.3, 5.3, F, U, 3.92, .18)
 wall('white', 'y', 1.6, 3.92, F, U, -5.3, .18); wall('sand', 'x', -5.12, .1, F, U, 1.6, .18, [(-1.5, -.5, F, 2.5)])
 # โรงรถโล่งไม่มีเสากลาง ใช้คานรับแทน รถจึงเข้าออกได้จริง
 box(1, 'white', -5.3, -4.98, -3.5, -3.18, F, U, .01); box(1, 'white', -4.98, .1, -3.5, -3.2, U - .42, U - .1, .01)
-box(1, 'white', -5.4, 5.4, -3.65, 4.2, U - .1, U + .2, .015, True)
+box(1, 'white', -5.38, 5.38, -3.65, 4.2, U - .1, U + .2, .015, True)  # แคบกว่ากรอบหน้าต่าง 2 ซม. ผิวจะได้ไม่ซ้อนกัน
 box(1, 'wood', -5.1, .1, -3.4, 1.6, U - .16, U - .11, 0)
 wall('grey', 'x', -5.3, -.2, U + .2, T, -3.5, .18, [(-4.7, -3.9, U + .75, T - .5), (-3.2, -1, U + .55, T - .5)])
 wall('white', 'x', 2.9, 5.3, U + .2, T, -3.5, .18, [(3.3, 4.9, U + .55, T - .5)])
 wall('sand', 'x', -.2, 2.9, U + .2, T, -2.2, .18, [(.3, 2.4, U + .2, T - .55)])
-wall('white', 'y', -3.5, -2.02, U + .2, T, -.38, .18); wall('white', 'y', -3.5, -2.02, U + .2, T, 2.9, .18)
-wall('white', 'y', -3.32, 4.1, U + .2, T, 5.12, .18, [(-2.6, -1, U + 1, T - .5), (.8, 2.8, U + 1, T - .5)])
-wall('white', 'y', -3.32, 4.1, U + .2, T, -5.3, .18, [(-2.6, -1, U + 1, T - .5), (.8, 2.4, U + 1, T - .5)])
+wall('white', 'y', -3.32, -2.02, U + .2, T, -.38, .18); wall('white', 'y', -3.32, -2.02, U + .2, T, 2.9, .18)
+wall('white', 'y', -3.32, 3.92, U + .2, T, 5.12, .18, [(-2.6, -1, U + 1, T - .5), (.8, 2.8, U + 1, T - .5)])
+wall('white', 'y', -3.32, 3.92, U + .2, T, -5.3, .18, [(-2.6, -1, U + 1, T - .5), (.8, 2.4, U + 1, T - .5)])
 wall('white', 'x', -5.3, 5.3, U + .2, T, 3.92, .18)
 # กรอบขาวยื่นรอบหน้าต่างชั้นบน แบบบ้านเดี่ยวสมัยใหม่
 def portal(x0, x1, z0, z1, d=.4):
     for a in ((x0, x1, z1 - .14, z1), (x0, x1, z0, z0 + .14)): box(1, 'white', a[0], a[1], -3.5 - d, -3.45, a[2], a[3], .01)
-    for a in (x0, x1 - .14): box(1, 'white', a, a + .14, -3.5 - d, -3.45, z0, z1, .01)
+    for a in (x0, x1 - .14): box(1, 'white', a, a + .14, -3.5 - d, -3.45, z0 + .14, z1 - .14, 0)
     ghost(1, x0, x1, -3.5 - d, -3.5, z0, z1)
 portal(-5.4, -.1, U + .06, T - .12); portal(2.9, 5.4, U + .06, T - .12)
 ghost(1, -5.3, 5.3, -3.5, 4.1, F, T)
-hip(-6.3, 6.3, -4.35, 5, T + .15, 1.75)
-hip(-6.3, .75, -4.95, 1.2, T + .1, 1.32)
+roof(-6.3, 6.3, -4.35, 5, .75, -5.4, T + .15, .375)
 # ห้องด้านใน เห็นผ่านช่องหน้าต่าง
 box(1, 'room', .3, 5.1, .2, .3, F, U - .1, 0); box(1, 'room', -5.1, 5.1, .6, .7, U + .2, T, 0); box(1, 'room', -5.1, 5.1, -3.3, 3.9, U + .2, U + .24, 0)
 box(1, 'room', -5.1, 5.1, -3.3, 3.9, T - .02, T + .02, 0); box(1, 'room', .28, 5.1, -3.3, 3.9, F, F + .03, 0)
@@ -216,14 +216,21 @@ def bring(name):
         cx = [(max(p[i] for p in bb) + min(p[i] for p in bb)) / 2 for i in range(2)]; z = min(p[2] for p in bb)
         c.instance_offset = (*cx, z); tops.append((c, size))
     print('ASSET', name, len(tops), [(o.name, tuple(round(v, 2) for v in s)) for o, (_, s) in zip(obs, tops)][:6]); return tops
-def put(col, asset, x, y, z, height=None, rot=None, width=None):
+PLACED = []
+def put(col, asset, x, y, z, height=None, rot=None, width=None, name=None):  # ใส่ทั้ง height และ width = ไม่เกินทั้งสองค่า
     c, s = asset; o = bpy.data.objects.new(c.name, None); o.instance_type = 'COLLECTION'; o.instance_collection = c
-    k = height / s[2] if height else width / max(s[0], s[1]) if width else 1
-    o.location = (x, y, z); o.scale = (k,) * 3; o.rotation_euler = (0, 0, random.random() * 6.28 if rot is None else rot); col.objects.link(o); return o
+    k = min(height / s[2] if height else 9e9, width / max(s[0], s[1]) if width else 9e9) if height or width else 1
+    o.location = (x, y, z); o.scale = (k,) * 3; o.rotation_euler = (0, 0, random.random() * 6.28 if rot is None else rot); col.objects.link(o)
+    if name: PLACED.append((name, c, o))
+    return o
+def group(col, assets, x, y, z, name, size=1):  # ของที่มีหลายชิ้น ประกอบตามตำแหน่งเดิมในไฟล์
+    hx, hy, hz = [sum(a[0]['home'][i] for a in assets) / len(assets) for i in (0, 1)] + [min(a[0]['home'][2] for a in assets)]
+    for a in assets: q = a[0]['home']; put(col, a, x + (q[0] - hx) * size, y + (q[1] - hy) * size, z + (q[2] - hz) * size, height=a[1][2] * size, rot=0, name=name)
 G = STAGE[3]
+BACK = 7.8  # ท้ายแปลง เผื่อที่ให้ต้นไม้หลังบ้านไม่ชนผนังและชายคา
 CAR = (-2.44, -.92)  # กลางโรงรถ ห่างเสา ผนัง และผนังหลังทุกด้าน
 if opt.get('green', '1') == '1':
-    box(3, 'soil', .2, 6.9, -8.2, -3.6, 0, .09, .02); box(3, 'soil', 5.4, 6.9, -3.6, 5.6, 0, .09, .02); box(3, 'soil', -6.9, -5.4, -3.6, 5.6, 0, .09, .02); box(3, 'soil', -6.9, -5.6, -8.2, -3.6, 0, .09, .02); box(3, 'soil', -5.4, 5.4, 4.2, 5.6, 0, .09, .02)
+    box(3, 'soil', .2, 6.9, -8.2, -3.6, 0, .09, .02); box(3, 'soil', 5.4, 6.9, -3.6, BACK, 0, .09, .02); box(3, 'soil', -6.9, -5.4, -3.6, BACK, 0, .09, .02); box(3, 'soil', -6.9, -5.6, -8.2, -3.6, 0, .09, .02); box(3, 'soil', -5.4, 5.4, 4.2, BACK, 0, .09, .02)
     for k in range(4): box(3, 'concrete', 1.2, 2.8, -5.35 - k * .75, -4.8 - k * .75, .05, .14, .015, True)
     # กอหญ้าสนาม: ใบเรียวหลายใบต่อกอ แล้ววางซ้ำ
     M['blade'] = mat('blade', (.14, .27, .045), .6); M['blade2'] = mat('blade2', (.23, .36, .07), .6)
@@ -236,27 +243,55 @@ if opt.get('green', '1') == '1':
             f += [(i, i + 1, i + 2, i + 3), (i + 3, i + 2, i + 4)]
         c = bpy.data.collections.new('tuft'); mesh(c, 'tuft', v, f, 'blade' if t % 2 else 'blade2'); grass.append((c, [.4, .4, .1]))
     s2, s3, s4 = bring('shrub_02'), bring('shrub_03'), bring('shrub_04'); peri = bring('periwinkle_plant')
-    big = bring(opt.get('tree', 'jacaranda_tree')); small = bring('searsia_lucida'); pot = bring('planter_box_01'); pac = bring('pachira_aquatica_01')
+    big = bring(opt.get('tree', 'jacaranda_tree')); small = bring('searsia_lucida'); isle = bring('island_tree_02'); pot = bring('planter_box_01'); pac = bring('pachira_aquatica_01')
     def lawn(x0, x1, y0, y1, n):
         for _ in range(n):
             x, y = random.uniform(x0, x1), random.uniform(y0, y1)
             if .95 < x < 3.05 and y > -8.1 and y < -4: continue
             put(G, random.choice(grass), x, y, .08, width=random.uniform(.36, .46))
-    lawn(.35, 6.75, -8.05, -3.8, 950); lawn(5.6, 6.75, -3.6, 5.4, 380); lawn(-6.75, -5.75, -8.05, 5.4, 450); lawn(-5.4, 5.4, 4.4, 5.4, 300)
-    tall = max(big, key=lambda a: a[1][2]); put(G, tall, -6.1, 3.6, .06, height=8.2, rot=.6); put(G, tall, 6.1, 4.9, .06, height=7.2, rot=2.4); put(G, max(small, key=lambda a: a[1][2]), 6, -7.3, .06, height=2.1, rot=2)
-    for k in range(9): put(G, random.choice(random.choice((s2, s4))), 3.35 + k * .22, -4.0 + random.uniform(-.1, .1), .06, height=random.uniform(.5, .8))
-    for k in range(13): put(G, random.choice(random.choice((s2, s3, s4))), 6.4, -3 + k * .6, .06, height=random.uniform(.8, 1.15))
-    for k in range(9): put(G, random.choice(random.choice((s2, s4))), -6.35, -7.6 + k * .75, .06, height=random.uniform(.5, .8))
-    for k in range(7): put(G, random.choice(peri), .55 + random.uniform(-.1, .1), -7.7 + k * .55, .06, height=random.uniform(.25, .4))
-    put(G, max(pac, key=lambda a: a[1][2]), .55, -3.95, .1, height=1.5)
-    GHOST[3] += [((6 + math.cos(i / 24 * 6.283) * .9, -7.2 + math.sin(i / 24 * 6.283) * .9, .06), (6 + math.cos((i + 1) / 24 * 6.283) * .9, -7.2 + math.sin((i + 1) / 24 * 6.283) * .9, .06)) for i in range(24)]
+    lawn(.35, 6.75, -8.05, -3.8, 950); lawn(5.6, 6.75, -3.6, BACK - .2, 480); lawn(-6.75, -5.75, -8.05, BACK - .2, 530); lawn(-5.6, 5.6, 4.4, BACK - .2, 1150)
+    tall = max(big, key=lambda a: a[1][2]); bush = max(small, key=lambda a: a[1][2]); tree = max(isle, key=lambda a: a[1][2])  # tall ทรงพุ่มกว้างกว่าสูง ใช้เป็นฉากหลังหมู่บ้านเท่านั้น
+    put(G, tree, 5.0, 5.95, .06, width=3.05, rot=.6, name='tree-r'); put(G, tree, -5.0, 5.95, .06, width=2.95, rot=2.4, name='tree-l'); put(G, bush, 6.2, -5, .06, height=1.8, width=1.15, rot=2, name='tree-f')
+    def row(kinds, n, x, y, dx, dy, h, w, name):  # แถวพุ่มไม้ ขนาดใกล้กัน ระยะเท่ากัน
+        for k in range(n): put(G, random.choice(random.choice(kinds)), x + k * dx, y + k * dy, .06, height=random.uniform(*h), width=w, name=name)
+    row((s2, s4), 6, 3.42, -4.0, .33, 0, (.4, .55), .5, 'bed-window')
+    row((s2, s3, s4), 14, 6.35, -3.3, 0, .6, (.7, .95), .85, 'bed-right')
+    row((s2, s4), 18, -6.35, -7.6, 0, .72, (.55, .75), .8, 'bed-left')
+    row((s2, s3), 13, -3.6, 7.3, .6, 0, (.7, .95), .8, 'bed-back')
+    row((peri,), 7, .62, -7.7, 0, .52, (.25, .38), .5, 'bed-path')
+    group(G, [a for a in pac if a[0].objects[0].name.endswith(('leaves_c', 'bark_c'))], .62, -3.98, .1, 'door-plant', .72)
+    GHOST[3] += [((6.2 + math.cos(i / 24 * 6.283) * .6, -5 + math.sin(i / 24 * 6.283) * .6, .06), (6.2 + math.cos((i + 1) / 24 * 6.283) * .6, -5 + math.sin((i + 1) / 24 * 6.283) * .6, .06)) for i in range(24)]
     # ---------- 5 เข้าอยู่ ----------
     car = bring('covered_car'); st = bring('outdoor_table_chair_set_01')
     body = max(car, key=lambda a: a[1][1])[0]['home']; low = min(a[0]['home'][2] for a in car)
     for a in car: q = a[0]['home']; put(STAGE[4], a, CAR[0] + q[0] - body[0], CAR[1] + q[1] - body[1], F + q[2] - low, rot=0); print('PART', a[0].name, [round(v, 2) for v in q])
-    k = 0
-    for a in st: put(STAGE[4], a, 4.4 + (0, .85, -.8)[k], -6 + (0, .25, -.2)[k], .1, rot=(0, -1.4, 1.5)[k]); k += 1
+    group(STAGE[4], st, 4.9, -6.5, .1, 'table')
 ghost(4, CAR[0] - .95, CAR[0] + .95, CAR[1] - 2.2, CAR[1] + 2.2, F, F + 1.4)
+
+# ---------- ตรวจการชน ----------
+# งาน check: ดูทุกจุดยอดของต้นไม้และของตกแต่ง ต้องไม่ทะลุผนัง ชายคา หรือล้นแปลง และของหลักต้องไม่ซ้อนกัน
+def check():
+    import numpy as np
+    bpy.context.view_layer.update(); bad, span = [], {}
+    solid = dict(ground=(-5.3, 5.3, -3.5, 4.1, 0, 3.25), upper=(-5.42, 5.42, -3.92, 4.2, 3.25, 6.3), eave=(-6.42, 6.42, -5.52, 5.12, 6.28, 9), porch=(.9, 3.1, -4.5, -3.6, 0, .16), drive=(-5.6, .2, -8.2, -3.6, .11, 3))
+    for name, c, o in PLACED:
+        me = c.objects[0].data; v = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', v); v = v.reshape(-1, 3) - np.array(c.instance_offset)
+        a = o.rotation_euler[2]; v = v @ np.array(((math.cos(a), math.sin(a), 0), (-math.sin(a), math.cos(a), 0), (0, 0, 1))) * o.scale[0] + np.array(o.location)
+        lo, hi = v.min(0), v.max(0)
+        if lo[0] < -7.0 or hi[0] > 7.0 or lo[1] < -8.3 or hi[1] > BACK + .1: bad.append((name, 'ล้นแปลง', lo.round(2).tolist(), hi.round(2).tolist()))
+        for k, (x0, x1, y0, y1, z0, z1) in solid.items():
+            n = int(((v[:, 0] > x0) & (v[:, 0] < x1) & (v[:, 1] > y0) & (v[:, 1] < y1) & (v[:, 2] > z0) & (v[:, 2] < z1)).sum())
+            if n: bad.append((name, k, n, lo.round(2).tolist(), hi.round(2).tolist()))
+        q = span.get(name); span[name] = (np.minimum(lo, q[0]), np.maximum(hi, q[1])) if q else (lo, hi)
+    main = [k for k in span if k.startswith(('tree', 'table', 'door'))]
+    for i, a in enumerate(main):
+        for b in main[i + 1:] + ['bed-window', 'bed-path']:
+            if (span[a][0] < span[b][1]).all() and (span[b][0] < span[a][1]).all(): bad.append((a, 'ซ้อน', b))
+    for k, q in span.items(): print('SPAN', k, q[0].round(2).tolist(), q[1].round(2).tolist())
+    for b in bad: print('HIT', *b)
+    print('CHECK', len(PLACED), 'ชิ้น', 'ชน', len(bad)); return bad
+if opt.get('green', '1') == '1' and check() and JOBS == 'check': sys.exit(4)
+if JOBS == 'check': sys.exit(0)
 
 # ---------- แสง กล้อง ----------
 def world(name, strength, rot, sat=1):
@@ -294,21 +329,21 @@ def lines(seg, name):
 if JOBS != 'town':
     sc.collection.children.link(root); sc.render.film_transparent = True; sc.render.image_settings.color_mode = 'RGBA'
     base = bpy.data.collections.new('base'); sc.collection.children.link(base)
-    mesh(base, 'plate', corners(-7.3, 7.3, -8.6, 6, -.34, 0), BOX, 'plate', .1); mesh(base, 'edge', corners(-7.33, 7.33, -8.63, 6.03, -.24, -.18), BOX, 'gold', .01)
+    mesh(base, 'plate', corners(-7.3, 7.3, -8.6, BACK + .4, -.34, 0), BOX, 'plate', .1); mesh(base, 'edge', corners(-7.33, 7.33, -8.63, BACK + .43, -.24, -.18), BOX, 'gold', .01)
     fl = mesh(base, 'floor', [(-60, -60, -.34), (60, -60, -.34), (60, 60, -.34), (-60, 60, -.34)], [(0, 1, 2, 3)], 'plate'); fl.is_shadow_catcher = True
     gh = [lines(s, f'g{i}') for i, s in enumerate(GHOST)]
     for o in gh: base.objects.link(o)
-    cam.type = 'ORTHO'; cam.ortho_scale = float(opt.get('ortho', 23.6)); cam.clip_end = 300
+    cam.type = 'ORTHO'; cam.ortho_scale = float(opt.get('ortho', 24.6)); cam.clip_end = 300
     for job in JOBS.split(','):
         state, ang = job.split(':'); state = int(state); t = time.time()
         for i in range(5): STAGE[i].hide_render = i >= state; gh[i].hide_render = i < state
-        yaw, pitch = math.radians(float(ang) - 32 + 64), math.radians(float(opt.get('pitch', 24))); C = Vector((0, -.6, 2.7))
+        yaw, pitch = math.radians(float(ang) - 32 + 64), math.radians(float(opt.get('pitch', 24))); C = Vector((0, .1, 2.6))
         look(C + Vector((math.sin(yaw) * math.cos(pitch), -math.cos(yaw) * math.cos(pitch), math.sin(pitch))) * 60, C)
         sc.render.filepath = f'{OUT}/h{state}_{ang}.png'; bpy.ops.render.render(write_still=True); print('DONE', job, round(time.time() - t, 1), 's', flush=True)
 else:
     # ---------- หมู่บ้านยามเย็นสำหรับหน้าเข้าสู่ระบบ ----------
     town = bpy.data.collections.new('town'); sc.collection.children.link(town)
-    plan = bpy.data.collections.new('plan'); mesh(plan, 'pad', corners(-6.9, 6.9, -8.2, 5.6, 0, .1), BOX, 'concrete', .02)
+    plan = bpy.data.collections.new('plan'); mesh(plan, 'pad', corners(-6.9, 6.9, -8.2, BACK, 0, .1), BOX, 'concrete', .02)
     for i, seg in enumerate(GHOST): plan.objects.link(lines(seg, f't{i}'))
     def lot(c, x, y, rot=0):
         o = bpy.data.objects.new('lot', None); o.instance_type = 'COLLECTION'; o.instance_collection = c; o.location = (x, y, 0); o.rotation_euler = (0, 0, rot); town.objects.link(o)
@@ -321,9 +356,9 @@ else:
         for a, b in ((y0 - 1.5, y0), (y1, y1 + 1.5)): mesh(town, 'walk', corners(-200, 200, a, b, 0, .13), BOX, 'paving', .02)
     post = bring('street_lamp_01')
     for k in range(-4, 5):
-        for a in post: put(town, a, k * 14.6 + 7.3, -9.1, .13, height=4.2 if a[1][2] > 1 else None, rot=0)
-        d = bpy.data.lights.new('street', 'POINT'); d.energy = 160; d.color = (1, .68, .36); d.shadow_soft_size = .15; o = bpy.data.objects.new('street', d); o.location = (k * 14.6 + 7.3, -9.1, 4.1); town.objects.link(o)
-    for k in range(26): put(town, tall, -150 + k * 12 + random.uniform(-3, 3), 72 + random.uniform(-4, 8), 0, height=random.uniform(8, 13))
+        for a in post: put(town, a, k * 14.6 + 6.2, -9.1, .13, height=4.2 if a[1][2] > 1 else None, rot=0)
+        d = bpy.data.lights.new('street', 'POINT'); d.energy = 160; d.color = (1, .68, .36); d.shadow_soft_size = .15; o = bpy.data.objects.new('street', d); o.location = (k * 14.6 + 6.2, -9.1, 4.1); town.objects.link(o)
+    for k in range(70): put(town, tall, -170 + k * 5 + random.uniform(-1.5, 1.5), 92 + random.uniform(-6, 10), 0, height=random.uniform(11, 14))  # แนวป่าต่อเนื่องด้านหลังสุด
     sc.render.film_transparent = True; sc.render.image_settings.color_mode = 'RGBA'  # ท้องฟ้าโปร่งใส หน้าเว็บวางตัวหนังสือไว้หลังหลังคา
     cam.lens = float(opt.get('lens', 38)); cam.shift_y = float(opt.get('shift', 0)); cam.clip_end = 900
     f = [float(v) for v in opt.get('from', '-9,-31,9.5').split(',')]; to = [float(v) for v in opt.get('to', '8,0,3.4').split(',')]

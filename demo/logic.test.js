@@ -94,3 +94,47 @@ test('ตำแหน่งว่างลดลงทันทีที่ร�
   assert.equal(L.vacancy(s, 'EMP-010'), before - 1);
   assert.equal(L.headcount(s, 'EMP-010').filled, L.MANAGERS['EMP-010'].permanent);
 });
+
+test('ยกเลิกงานที่ทำเสร็จ ข้อมูลที่กรอกไว้หายไปด้วย', () => {
+  const s = L.reopen(L.complete(withPalm(), ID, 'laptop', L.START_TODAY, 'NB-0127'), ID, 'laptop');
+  const t = s.find((p) => p.id === ID).tasks.find((x) => x.key === 'laptop');
+  assert.equal(t.doneOn, null);
+  assert.equal(t.note, '');
+});
+
+test('เงินเดือนรอบแรกไม่มาก่อนวันเริ่มงาน', () => {
+  assert.deepEqual(['2027-02-01', '2027-01-28', '2027-01-30', '2027-12-31'].map(L.firstPay), ['2027-02-28', '2027-02-28', '2027-02-28', '2028-01-28']);
+});
+
+test('เตือนหัวหน้าก่อนประเมิน 7 วัน ไม่เตือนซ้ำ และเตือนอีกครั้งเมื่อเลยกำหนด', () => {
+  const due = task(withPalm(), 'evaluate').due, evals = (r) => r.alerts.filter((a) => a.t.key === 'evaluate' && a.p.id === ID).map((a) => a.left);
+  const at = (s, n) => L.remind(L.advance(s, L.addDays(due, n)), L.addDays(due, n));
+  assert.deepEqual(evals(at(withPalm(), -8)), []);
+  const first = at(withPalm(), -7);
+  assert.deepEqual(evals(first), [7]);
+  assert.deepEqual(evals(at(first.people, -3)), []);
+  assert.deepEqual(evals(L.remind(first.people, L.addDays(due, 1))), [-1]);
+});
+
+test('เลื่อนวันเริ่มงานแล้ว เตือนใหม่ตามกำหนดใหม่', () => {
+  const s = L.receive(L.remind(withPalm(), '2027-01-25').people, { ...L.PALM, startDate: '2027-02-08' });
+  assert.equal(task(s, 'hello').warned, '');
+});
+
+test('หัวหน้าขอคุยกับ HR ตำแหน่งยังไม่เต็ม ข้ามเวลาแล้วไม่ผ่านเอง และยืนยันได้หลังคุย', () => {
+  const day = L.addDays(stop(4), -7), full = L.MANAGERS['EMP-010'].permanent;
+  let s = L.raise(L.advance(withPalm(), day), ID, 'งานยังไม่ตามเป้า', day);
+  assert.equal(L.talking(s.find((p) => p.id === ID)), true);
+  s = L.advance(s, L.addDays(stop(4), 5));
+  assert.equal(L.headcount(s, 'EMP-010').filled, full);
+  assert.deepEqual(L.remind(s, L.addDays(stop(4), 5)).alerts.filter((a) => a.t.key === 'evaluate' && a.p.id === ID), []);
+  s = L.answer(s, ID, 'วางแผนช่วยแล้ว');
+  assert.equal(L.talking(s.find((p) => p.id === ID)), false);
+  assert.equal(L.headcount(L.complete(s, ID, 'evaluate', stop(4)), 'EMP-010').filled, full + 1);
+});
+
+test('ข้อมูลที่กรอกเองไม่นับเป็นงาน และไม่หายเมื่อ Manpower ส่งซ้ำ', () => {
+  const s = L.receive(L.setProfile(withPalm(), ID, { nickname: 'ปาล์ม' }), L.PALM), p = s.find((x) => x.id === ID);
+  assert.equal(p.profile.nickname, 'ปาล์ม');
+  assert.equal(p.tasks.length, 14);
+});

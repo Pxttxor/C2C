@@ -137,6 +137,11 @@ details:not(.review details) { border-top:1px solid var(--rule); } .card > detai
 .tight li { padding:9px 0; } .count { min-width:28px; font-size:20px; font-weight:600; text-align:right; } .grid + .people-list { margin-top:20px; } .done-of { flex:none; font-size:15px; color:var(--soft); }
 .find { display:grid; grid-template-columns:minmax(0,1fr) 230px; gap:16px; } .none { margin-top:12px; }
 
+/* ข้อมูลที่กรอกเอง และเรื่องที่หัวหน้าขอคุยกับ HR */
+.b-profile { grid-column:1/-1; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px 20px; } .b-profile h2 { margin-bottom:4px; } .b-profile p { margin:0; }
+.grid + .profile { margin-top:20px; } .fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:0 20px; } dd { overflow-wrap:anywhere; }
+.concern { margin-top:20px; padding-top:18px; border-top:1px solid var(--rule); } .concern label { margin-bottom:10px; } .told { padding:12px 16px; border-radius:12px; background:var(--gold-soft); overflow-wrap:anywhere; }
+
 /* แนะนำระบบใต้หน้าเข้าสู่ระบบ */
 .cue { position:absolute; left:4vw; bottom:36px; box-shadow:0 10px 30px rgb(35 18 7/.4); }
 .landing { background:#fff; } .wrap { max-width:1360px; margin:0 auto; padding:88px 40px; } .landing h2 { font-size:36px; line-height:1.4; margin:0 0 16px; text-wrap:balance; } .landing p { font-size:17px; line-height:1.7; color:var(--soft); margin:0; text-wrap:pretty; } .landing li b { font-size:19px; }

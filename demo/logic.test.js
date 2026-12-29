@@ -51,16 +51,23 @@ test('เปิดให้ประเมินก่อนครบกำห�
   assert.equal(L.canEvaluate(p, '2027-05-23'), true);
 });
 
-test('ข้อความและความรู้สึกไม่หายเมื่อเลื่อนวันเริ่มงาน และข้อความแรกของ Buddy ปิดงานทักทาย', () => {
-  let s = L.say(L.setMood(withPalm(), ID, 0, 2), ID, 'newhire', 'จอดรถที่ไหน', L.START_TODAY);
-  assert.equal(L.waiting(s.find((x) => x.id === ID)), true);
-  s = L.receive(s, { id: ID, startDate: '2027-02-08' });
-  s = L.say(s, ID, 'buddy', 'ชั้น 3', L.START_TODAY);
-  const p = s.find((x) => x.id === ID);
-  assert.deepEqual(p.messages.map((m) => m.text), ['จอดรถที่ไหน', 'ชั้น 3']);
-  assert.equal(L.waiting(p), false);
-  assert.equal(p.tasks.find((t) => t.key === 'hello').doneOn, L.START_TODAY);
-  assert.equal(L.latestMood(p), 2);
+test('ทักใครก็ได้แบบตัวต่อตัว คนอื่นไม่เห็น และข้อความแรกของ Buddy ปิดงานทักทาย', () => {
+  let s = { people: L.setMood(withPalm(), ID, 0, 2), chats: [] };
+  const hello = () => s.people.find((x) => x.id === ID).tasks.find((t) => t.key === 'hello').doneOn;
+  s = L.say(s, ID, 'it', 'ขอจอเพิ่มได้ไหม', L.START_TODAY);
+  s = L.say(s, 'it', 'admin', 'มีจอเหลือไหม', L.START_TODAY);
+  s = L.say(s, 'buddy', 'hr', 'ปาล์มมาวันไหน', L.START_TODAY);
+  assert.equal(hello(), null);
+  assert.equal(L.waiting(s.chats, 'it', ID), true);
+  assert.deepEqual(L.chatOf(s.chats, ID, 'hr'), []);
+  assert.deepEqual(L.chatOf(s.chats, ID, 'admin'), []);
+  s = L.say(s, 'it', ID, 'ได้ครับ', L.START_TODAY);
+  assert.equal(L.waiting(s.chats, 'it', ID), false);
+  assert.deepEqual(L.chatOf(s.chats, ID, 'it').map((m) => m.text), ['ขอจอเพิ่มได้ไหม', 'ได้ครับ']);
+  s.people = L.receive(s.people, { id: ID, startDate: '2027-02-08' });
+  s = L.say(s, 'buddy', ID, 'ยินดีต้อนรับ', L.START_TODAY);
+  assert.equal(hello(), L.START_TODAY);
+  assert.equal(L.latestMood(s.people.find((x) => x.id === ID)), 2);
 });
 
 test('เอกสารที่ถูกส่งกลับต้องส่งใหม่ และ HR ตรวจครบแล้วงานตรวจเสร็จเอง', () => {

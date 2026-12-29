@@ -51,7 +51,7 @@
     // เพิ่มคนกระชั้นชิด: กำหนดส่งต้องไม่ย้อนไปก่อนวันที่เพิ่ม
     const from = hire.addedOn || old?.addedOn || '';
     const due = (t) => { const d = addDays(hire.startDate, t.offset); return d < from ? from : d; };
-    if (!old) return [...people, { moods: {}, messages: [], files: {}, signature: '', ...hire, tasks: TEMPLATE.map((t) => ({ ...t, due: due(t), doneOn: null, ticked: [] })) }];
+    if (!old) return [...people, { moods: {}, files: {}, signature: '', ...hire, tasks: TEMPLATE.map((t) => ({ ...t, due: due(t), doneOn: null, ticked: [] })) }];
     return patch(people, hire.id, (p) => ({ ...p, ...hire, tasks: p.tasks.map((t) => (t.doneOn || t.due === due(t) ? t : { ...t, due: due(t), warned: '' })) }));
   }
 
@@ -96,13 +96,13 @@
   const setMood = (people, id, stage, mood) => patch(people, id, (p) => ({ ...p, moods: { ...p.moods, [stage]: mood } }));
   const latestMood = (p) => { const k = Object.keys(p.moods).sort().pop(); return k === undefined ? null : p.moods[k]; };
 
-  // ห้องคุยของพนักงานใหม่แต่ละคน มี HR และ Buddy อยู่ด้วย ข้อความแรกจาก Buddy นับเป็นการทักทาย
-  function say(people, id, from, text, today) {
-    const next = patch(people, id, (p) => ({ ...p, messages: [...p.messages, { from, text, on: today }] }));
-    const hello = next.find((p) => p.id === id).tasks.find((t) => t.key === 'hello');
-    return from === 'buddy' && !hello.doneOn ? complete(next, id, 'hello', today) : next;
+  // แชทตัวต่อตัว ใครทักใครก็ได้ from และ to เป็นรหัสบัญชี ข้อความแรกจาก Buddy ถึงพนักงานใหม่นับเป็นการทักทาย
+  function say({ people, chats }, from, to, text, today) {
+    const hello = from === 'buddy' && people.find((p) => p.id === to)?.tasks.find((t) => t.key === 'hello');
+    return { people: hello && !hello.doneOn ? complete(people, to, 'hello', today) : people, chats: [...chats, { from, to, text, on: today }] };
   }
-  const waiting = (p) => p.messages.at(-1)?.from === 'newhire';
+  const chatOf = (chats, a, b) => chats.filter((m) => (m.from === a && m.to === b) || (m.from === b && m.to === a));
+  const waiting = (chats, me, other) => chatOf(chats, me, other).at(-1)?.from === other; // other รอคำตอบจาก me
 
   // เอกสาร: sent = รอ HR ตรวจ, ok = ผ่าน, returned = ต้องส่งใหม่
   function attach(people, id, doc, file, today) {
@@ -166,11 +166,13 @@
 
   function seed() {
     let s = receive([], { id: 'EMP-101', name: 'กานต์ ภูมิดี', email: 'karn@example.com', position: 'Content Creator', managerId: 'EMP-020', startDate: '2027-01-28', stuck: 'laptop', moods: { 0: 0 } });
-    s = receive(s, { id: 'EMP-102', name: 'ฝน อารีย์', email: 'fon@example.com', position: 'Marketing Officer', managerId: 'EMP-020', startDate: '2026-12-28', profile: { nickname: 'ฝน', address: '99/1 ถนนตัวอย่าง กรุงเทพฯ', contact: 'อร อารีย์', relation: 'แม่', phone: '0800000000' }, moods: { 0: 2, 1: 2, 2: 3 }, messages: [{ from: 'buddy', text: 'ยินดีต้อนรับนะฝน มีอะไรทักมาได้เลย', on: '2026-12-21' }, { from: 'newhire', text: 'ประกันกลุ่มครอบคลุมค่าทำฟันไหมคะ', on: '2027-01-18' }] });
+    s = receive(s, { id: 'EMP-102', name: 'ฝน อารีย์', email: 'fon@example.com', position: 'Marketing Officer', managerId: 'EMP-020', startDate: '2026-12-28', profile: { nickname: 'ฝน', address: '99/1 ถนนตัวอย่าง กรุงเทพฯ', contact: 'อร อารีย์', relation: 'แม่', phone: '0800000000' }, moods: { 0: 2, 1: 2, 2: 3 } });
     return advance(s, START_TODAY);
   }
 
+  const seedChats = () => [{ from: 'buddy', to: 'EMP-102', text: 'ยินดีต้อนรับนะฝน มีอะไรทักมาได้เลย', on: '2026-12-21' }, { from: 'EMP-102', to: 'hr', text: 'ประกันกลุ่มครอบคลุมค่าทำฟันไหมคะ', on: START_TODAY }];
+
   const api = { PROBATION_DAYS, EVALUATE_AHEAD, STAGES, OWNERS, DOCS, LESSONS, CRITERIA, MOODS, MANAGERS, START_TODAY, PALM, addDays, daysBetween,
-    receive, complete, reopen, tick, nudge, remind, raise, answer, talking, setProfile, setMood, latestMood, sign, say, waiting, attach, review, docState, firstPay, currentStage, advance, isOverdue, passed, canEvaluate, stageStatus, pending, headcount, vacancy, seed };
+    receive, complete, reopen, tick, nudge, remind, raise, answer, talking, setProfile, setMood, latestMood, sign, say, chatOf, waiting, attach, review, docState, firstPay, currentStage, advance, isOverdue, passed, canEvaluate, stageStatus, pending, headcount, vacancy, seed, seedChats };
   if (typeof module !== 'undefined') module.exports = api; else root.Onboarding = api;
 })(globalThis);

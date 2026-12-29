@@ -1,5 +1,5 @@
 const L = Onboarding;
-const KEY = 'onboarding-demo-v5';
+const KEY = 'onboarding-demo-v6';
 const $ = (id) => document.getElementById(id);
 
 // db ใช้ร่วมกันทุกแท็บ (localStorage) ส่วน me เป็นของแท็บนี้ (sessionStorage) จึงเปิดสองบัญชีพร้อมกันได้
@@ -7,7 +7,7 @@ const STAFF = {
   hr: ['ศิริพร ใจงาม', 'HR'], it: ['อนุชา ทองดี', 'IT'], admin: ['มาลี สุขใจ', 'ธุรการ'], payroll: ['สมชาย รักดี', 'เงินเดือน'], buddy: ['นัท พรหมมา', 'Buddy'],
   'EMP-010': [L.MANAGERS['EMP-010'].name, 'หัวหน้างาน'], 'EMP-020': [L.MANAGERS['EMP-020'].name, 'หัวหน้างาน'],
 };
-const freshDb = () => ({ people: L.seed(), today: L.START_TODAY, events: [], read: {} });
+const freshDb = () => ({ people: L.seed(), chats: L.seedChats(), today: L.START_TODAY, events: [], read: {} });
 const read = (store, key, fallback) => { try { return JSON.parse(store.getItem(key)) || fallback; } catch { return fallback; } };
 let db = read(localStorage, KEY, null) || freshDb();
 let me = read(sessionStorage, KEY, null) || { user: null, page: 'home', open: null };
@@ -16,8 +16,8 @@ let bell = false, menu = false, presenter = false;
 const PAGES = {
   newhire: { home: 'หน้าแรก', docs: 'สัญญาและเอกสาร', day1: 'วันแรก', learn: 'บทเรียน', benefits: 'สวัสดิการ', chat: 'ข้อความ' },
   hr: { home: 'ภาพรวม', review: 'ตรวจเอกสาร', chat: 'ข้อความ', add: 'เพิ่มพนักงานใหม่' },
-  team: { home: 'งานของฉัน' }, buddy: { home: 'งานของฉัน', chat: 'ข้อความ' },
-  manager: { home: 'ทีมของฉัน', evaluate: 'ประเมินทดลองงาน' },
+  team: { home: 'งานของฉัน', chat: 'ข้อความ' },
+  manager: { home: 'ทีมของฉัน', evaluate: 'ประเมินทดลองงาน', chat: 'ข้อความ' },
 };
 const NAV_ICONS = {
   home: '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>', docs: '<path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/>', review: '<path d="M7 3h7l4 4v14H7zM10 13l2 2 4-4"/>',
@@ -44,7 +44,7 @@ const task = (p, key) => p.tasks.find((t) => t.key === key);
 const boss = (p) => L.MANAGERS[p.managerId];
 const daysLeft = (p) => L.daysBetween(db.today, p.startDate);
 const lateTasks = (p) => p.tasks.filter((t) => L.isOverdue(t, db.today));
-const role = () => (!me.user ? null : person(me.user) ? 'newhire' : L.MANAGERS[me.user] ? 'manager' : ['hr', 'buddy'].includes(me.user) ? me.user : 'team');
+const role = () => (!me.user ? null : person(me.user) ? 'newhire' : L.MANAGERS[me.user] ? 'manager' : me.user === 'hr' ? 'hr' : 'team');
 const myName = () => person(me.user)?.name || STAFF[me.user][0];
 const avatar = (name, cls = '') => `<span class="avatar ${cls}" aria-hidden="true">${esc([...name].find((c) => /[ก-ฮA-Za-z]/.test(c)) || '?')}</span>`;
 const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -100,20 +100,22 @@ const store = async (mode, fn) => { const t = (await files).transaction('files',
 const FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png']; // ไม่รับ HTML หรือ SVG เพราะเปิดแล้วรันสคริปต์ได้
 
 // ---------- แจ้งเตือน ----------
-function notify(to, text, page = 'home', always = false) {
-  if (always || to !== me.user) db.events = [...db.events, { to, text, page, on: db.today, n: (db.events.at(-1)?.n || 0) + 1 }].slice(-120);
+// chat = คู่สนทนาที่จะเปิดเมื่อกดการแจ้งเตือน
+function notify(to, text, page = 'home', always = false, chat = null) {
+  if (always || to !== me.user) db.events = [...db.events, { to, text, page, chat, on: db.today, n: (db.events.at(-1)?.n || 0) + 1 }].slice(-120);
 }
 const myEvents = () => db.events.filter((e) => e.to === me.user).reverse();
 const unread = () => myEvents().filter((e) => e.n > (db.read[me.user] || 0)).length;
 const ownerId = (p, t) => (t.owner === 'newhire' ? p.id : t.owner === 'manager' ? p.managerId : t.owner);
 const pageOf = (t) => ({ contract: 'docs', docs: 'docs', learn: 'learn', verify: 'review', hello: 'chat', evaluate: 'evaluate' }[t.key] || 'home');
+const chatFor = (p, t) => (t.key === 'hello' ? p.id : null);
 // ของจริงรันวันละครั้ง ในเดโมรันเมื่อข้ามเวลา
 function remindAll() {
   const { people, alerts } = L.remind(db.people, db.today);
   db.people = people;
   alerts.forEach(({ p, t, left }) => {
     const text = `${left < 0 ? `เลยกำหนด ${-left} วัน` : left === 0 ? 'ครบกำหนดวันนี้' : `อีก ${left} วันครบกำหนด`}: ${t.title}`;
-    notify(ownerId(p, t), t.owner === 'newhire' ? text : `${text} (${p.name})`, pageOf(t), true);
+    notify(ownerId(p, t), t.owner === 'newhire' ? text : `${text} (${p.name})`, pageOf(t), true, chatFor(p, t));
     if (left < 0 && t.owner !== 'hr') notify('hr', `${text} (${p.name})`, 'home', true);
   });
   return alerts.length;
@@ -167,7 +169,7 @@ const badEmail = (email) => (!email ? 'กรอกอีเมลก่อน' 
 const HELPS = [
   ['home', 'รู้ว่าต้องทำอะไรต่อ', 'เปิดมาก็เห็นเรื่องที่รอคุณ พร้อมวันครบกำหนด'],
   ['review', 'รู้ว่างานค้างอยู่ที่ใคร', 'HR เห็นงานเลยกำหนดของทุกฝ่าย และกดเตือนได้ทันที'],
-  ['chat', 'มีคนให้ถามตั้งแต่ก่อนวันแรก', 'คุยกับ Buddy และ HR ได้ในห้องเดียวกัน'],
+  ['chat', 'มีคนให้ถามตั้งแต่ก่อนวันแรก', 'ทักได้ทุกคน ทั้ง Buddy หัวหน้างาน HR และ IT'],
   ['day1', 'เช็กของได้ก่อนถึงวันแรก', 'ดูได้ว่าโน้ตบุ๊ก บัตรพนักงาน และโต๊ะพร้อมหรือยัง'],
 ];
 const PATH = [
@@ -207,10 +209,10 @@ function hireMore(p) {
     p.startDate >= db.today && [p.startDate, 'วันแรกของการทำงาน', 'เจอกัน 8.30 น. ที่ล็อบบี้'], at('learn', 'เรียนบทสั้นให้ครบ 4 บท', 'เรียนตอนไหนก็ได้ก่อนวันนี้'),
     at('month', 'คุยกับหัวหน้างาน', 'เล่าได้เลยว่าเดือนแรกเป็นอย่างไร'), at('evaluate', 'ครบกำหนดทดลองงาน', 'หัวหน้างานประเมินจาก 4 เรื่องที่บอกไว้ล่วงหน้า')].filter(Boolean).sort((a, b) => a[0].localeCompare(b[0])).slice(0, 4);
   const past = [['contract', 'เซ็นสัญญา'], ['orient', 'เริ่มงานวันแรก'], ['learn', 'เรียนครบ 4 บท'], ['evaluate', 'ผ่านทดลองงาน']].map(([k, x]) => [task(p, k), x]).filter(([t]) => t.doneOn).map(([t, x]) => [t.doneOn, x, 'เสร็จแล้ว']);
-  const people = [[STAFF.buddy[0], 'Buddy', 'เรื่องทั่วไปในที่ทำงาน'], [boss(p).name, 'หัวหน้างาน', 'งานและเป้าหมาย'], [STAFF.hr[0], 'HR', 'สัญญา เอกสาร และสวัสดิการ']];
+  const people = [['buddy', 'Buddy'], [p.managerId, 'หัวหน้างาน'], ['hr', 'HR']];
   const learn = task(p, 'learn'), open = daysLeft(p) <= 0;
   return `${p.profile ? '' : `<section class="card b-profile"><div><h2>เล่าให้ทีมรู้จักคุณ</h2><p class="note">ชื่อเล่น ที่อยู่ และคนที่ติดต่อได้เมื่อมีเหตุฉุกเฉิน ใช้เวลาไม่กี่นาที</p></div>${go('docs', 'กรอกข้อมูล', 'soft')}</section>`}<section class="card b-dates"><h2>${dates.length ? 'วันสำคัญของคุณ' : 'เส้นทางที่ผ่านมา'}</h2>${agenda(dates.length ? dates.map(([d, a, b]) => [d, a, bits(away(d), b)]) : past)}</section>
-      <section class="card b-people"><h2>มีเรื่องอะไร ถามใครดี</h2><ul class="list">${people.map(([n, r, x]) => `<li>${avatar(n)}<div><b>${x}</b><span>${bits(n, r)}</span></div></li>`).join('')}</ul></section>
+      <section class="card b-people"><h2>มีเรื่องอะไร ถามใครดี</h2><ul class="list">${people.map(([id, r]) => `<li>${avatar(STAFF[id][0])}<div><b>${topic(id)}</b><span>${bits(STAFF[id][0], r)}</span></div><button class="soft" data-act="chatWith" data-id="${id}" aria-label="ทัก${STAFF[id][0]}">ทัก</button></li>`).join('')}</ul><p class="after">${go('chat', 'ทักคนอื่น', 'soft')}</p></section>
       <section class="card b-learn"><h2>บทเรียนสั้น ${learn.ticked.length}/${learn.list.length}</h2><ul class="list">${L.LESSONS.map((x, i) => row(x, ABOUT[i], learn.ticked.includes(x) ? chip('จบแล้ว', 'ok') : open ? `<button class="soft" data-act="lesson" data-i="${i}">เริ่มเรียน</button>` : '')).join('')}</ul>${open ? '' : `<p class="note after">เปิดให้เรียนในวันแรก ${date(p.startDate)}</p>`}</section>
       <section class="card b-ben"><h2>สวัสดิการที่จะได้ใช้</h2>${benefitRows(benefitDates(p).slice(0, 4))}<p class="note after">เป็นวันที่สมมติ จนกว่า HR จะยืนยันนโยบาย</p></section>`;
 }
@@ -229,11 +231,11 @@ const hire = {
   home(p) {
     const n = daysLeft(p), todo = todos(p), now = L.currentStage(p, db.today), next = L.pending([p], db.today).map((x) => x.t).find((t) => t.owner !== 'newhire'), prep = p.tasks.filter((t) => t.stage === 1 && t.key !== 'hello');
     const title = L.passed(p) ? `ยินดีด้วย${first(p)}<br>คุณผ่านแล้ว` : n > 0 ? `อีก ${n} วัน<br>เจอกันวันแรก` : n === 0 ? `ยินดีต้อนรับ${first(p)}<br>วันแรกของคุณ` : `วันที่ ${1 - n}<br>ของคุณกับทีม`;
-    const last = p.messages.at(-1);
+    const last = db.chats.filter((m) => m.to === p.id).at(-1), from = contact(last?.from) || contact('buddy');
     const text = todo.length ? `เหลือ ${todo.length} เรื่องที่รอคุณ` : L.passed(p) ? 'ผ่านทดลองงานเรียบร้อย บ้านของคุณพร้อมเข้าอยู่' : 'คุณทำครบแล้ว ที่เหลือทีมดูแลให้';
     return `${stage(p, { title, text, button: todo[0] ? go(todo[0][2], todo[0][3], 'gold') : n >= 0 ? go('day1', 'ดูแผนวันแรก', 'gold') : go('benefits', 'ดูสวัสดิการของฉัน', 'gold') })}
       <div class="bento"><section class="card b-todo"><h2>สิ่งที่ต้องทำ</h2>${todo.length ? `<ul class="list">${todo.map(([a, b, page, label]) => row(a, b, go(page, label, 'soft'))).join('')}</ul>` : empty('ตอนนี้ไม่มีเรื่องที่ต้องทำ')}${next ? `<p class="after">ขั้นต่อไป <b>${L.OWNERS[next.owner]} ${next.title}</b> ${due(next)}</p>` : ''}</section>
-      <section class="card dark b-chat"><h2>${last ? esc(who(last.from, p)[0]) : STAFF.buddy[0]}</h2><p class="quote">${last ? esc(last.text) : 'Buddy ของคุณ ทักไปคุยก่อนได้เลย'}</p>${go('chat', last ? 'ตอบกลับ' : 'ส่งข้อความ', 'gold')}</section>
+      <section class="card dark b-chat"><h2>${esc(from.name)}</h2><p class="quote">${last ? esc(last.text) : 'Buddy ของคุณ ทักไปคุยก่อนได้เลย'}</p><button class="gold" data-act="chatWith" data-id="${from.id}">${last ? 'ตอบกลับ' : 'ส่งข้อความ'}</button></section>
       <section class="card b-prep"><h2>ทีมเตรียมให้แล้ว ${prep.filter((t) => t.doneOn).length}/${prep.length}</h2><ul class="prep">${prep.map((t) => `<li class="${t.doneOn ? 'ok' : ''}">${svg(t.doneOn ? NAV_ICONS.evaluate : NAV_ICONS.day1)}<b>${t.title}</b><span>${t.doneOn ? 'พร้อมแล้ว' : `${L.OWNERS[t.owner]} กำลังเตรียม`}</span></li>`).join('')}</ul></section>
       <section class="card sand b-mood"><h2>ช่วงนี้รู้สึกอย่างไร</h2><div class="moods">${L.MOODS.map((m, i) => `<button data-act="mood" data-stage="${now}" data-mood="${i}" aria-pressed="${p.moods[now] === i}">${face(i)}${m}</button>`).join('')}</div><p class="note">ไม่ตอบก็ได้ HR จะเห็นคำตอบ เพื่อช่วยดูแลคุณ</p></section>
       ${hireMore(p)}</div>`;
@@ -274,23 +276,42 @@ const hire = {
     const laptop = task(p, 'laptop');
     const faq = [['ต้องส่งเอกสารอะไรบ้าง', `ส่งอย่างละ 1 ไฟล์ในหน้าสัญญาและเอกสาร: ${L.DOCS.join(', ')}`], ['วันแรกต้องไปที่ไหน', `ล็อบบี้ เวลา 8.30 น. วันที่ ${date(p.startDate)}`],
       ['โน้ตบุ๊กพร้อมหรือยัง', laptop.doneOn ? 'พร้อมแล้ว รับได้ในวันแรก' : `IT กำลังเตรียม กำหนดเสร็จ ${date(laptop.due)}`], ['ทดลองงานดูจากอะไร', L.CRITERIA.join(', ')]];
-    return `<h1>ข้อความ</h1><div class="grid chat-page">${thread(p)}<section class="card"><h2>คำตอบที่มีอยู่แล้ว</h2>${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section></div>`;
+    return chatPage(`<section class="card faq"><h2>คำตอบที่มีอยู่แล้ว</h2>${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>`);
   },
 };
 
 const signature = (p) => (p.signature.startsWith('data:image/png') ? `<img class="signature" src="${esc(p.signature)}" alt="ลายเซ็นของ${first(p)}">` : `<p class="signature">${esc(p.signature)}</p>`);
 
 // ---------- ข้อความ ----------
-const who = (from, p) => (from === 'newhire' ? [p.name, 'พนักงานใหม่'] : STAFF[from]);
-function thread(p) {
-  const mine = role() === 'newhire' ? 'newhire' : me.user;
-  return `<section class="card thread"><h2>${role() === 'newhire' ? `${STAFF.buddy[0].split(' ')[0]} (Buddy) และ HR` : called(p)}</h2><div class="messages">${p.messages.map((m) => `<div class="msg ${m.from === mine ? 'mine' : ''}">${m.from === mine ? '' : avatar(who(m.from, p)[0])}<div><p>${esc(m.text)}</p><span>${m.from === mine ? '' : `${esc(who(m.from, p)[0])}, `}${date(m.on)}</span></div></div>`).join('') || empty('ยังไม่มีข้อความ เริ่มทักก่อนได้เลย')}</div>
-    <form class="compose" data-form="say" data-id="${p.id}"><input name="text" maxlength="300" aria-label="ข้อความ" placeholder="พิมพ์ข้อความ" autocomplete="off" required><button>ส่ง</button></form></section>`;
+// ทุกบัญชีทักกันได้หมด เป็นแชทตัวต่อตัว เห็นเฉพาะสองคนที่คุยกัน
+const TOPICS = { buddy: 'เรื่องทั่วไปในที่ทำงาน', hr: 'สัญญา เอกสาร และสวัสดิการ', it: 'โน้ตบุ๊ก อีเมล และบัญชีใช้งาน', admin: 'บัตรพนักงานและโต๊ะทำงาน', payroll: 'เงินเดือนและบัญชีรับเงิน' };
+const topic = (id) => TOPICS[id] || 'งานและเป้าหมาย';
+function contact(id) {
+  const p = person(id); if (p) return { id, name: p.name, role: p.position, about: `พนักงานใหม่ ${boss(p).department}` };
+  if (!STAFF[id]) return null;
+  const mine = person(me.user)?.managerId === id;
+  return { id, name: STAFF[id][0], role: mine ? 'หัวหน้างานของคุณ' : STAFF[id][1], about: L.MANAGERS[id] ? L.MANAGERS[id].department : topic(id) };
 }
-function staffChat() {
-  const list = [...db.people].sort((a, b) => L.waiting(b) - L.waiting(a));
-  const p = person(me.open) || list[0], wait = list.filter(L.waiting).length;
-  return `<h1>${wait ? `${wait} คนรอคำตอบ` : 'ข้อความ'}</h1><div class="inbox"><div class="people">${list.map((x) => `<button data-act="chatWith" data-id="${x.id}" aria-pressed="${x === p}">${avatar(x.name)}<span><b>${esc(x.name)}</b><span>${x.messages.length ? esc(x.messages.at(-1).text) : 'ยังไม่มีข้อความ'}</span></span>${L.waiting(x) ? '<i class="dot" title="รอคำตอบ"></i>' : ''}</button>`).join('')}</div>${thread(p)}</div>`;
+// พนักงานใหม่เห็น Buddy กับหัวหน้าของตัวเองก่อน
+function contacts() {
+  const near = role() === 'newhire' ? ['buddy', person(me.user).managerId, 'hr'] : [];
+  return [...new Set([...near, ...Object.keys(STAFF), ...db.people.map((p) => p.id)])].filter((id) => id !== me.user).map(contact);
+}
+const askers = () => (role() === 'newhire' ? [] : db.people.filter((p) => L.waiting(db.chats, me.user, p.id))); // พนักงานใหม่ที่รอคำตอบจากเรา
+function thread(c) {
+  const p = person(c.id), list = L.chatOf(db.chats, me.user, c.id);
+  return `<section class="card thread"><button class="back" data-act="page" data-page="chat">กลับไปรายชื่อ</button><div class="with">${avatar(c.name)}<div><h2>${p && role() !== 'newhire' ? called(p) : esc(c.name)}</h2><span>${bits(esc(c.role), c.about)}</span></div></div><div class="messages">${list.map((m) => { const mine = m.from === me.user; return `<div class="msg ${mine ? 'mine' : ''}">${mine ? '' : avatar(c.name)}<div><p>${esc(m.text)}</p><span>${date(m.on)}</span></div></div>`; }).join('') || empty('ยังไม่มีข้อความ เริ่มทักก่อนได้เลย')}</div>
+    <form class="compose" data-form="say" data-id="${c.id}"><input name="text" maxlength="300" aria-label="ข้อความถึง${esc(c.name)}" placeholder="พิมพ์ข้อความ" autocomplete="off" required><button>ส่ง</button></form></section>`;
+}
+function chatPage(extra = '') {
+  const all = contacts(), now = all.find((c) => c.id === me.open), wait = askers().length;
+  const last = (c) => db.chats.findLastIndex((m) => (m.from === me.user && m.to === c.id) || (m.from === c.id && m.to === me.user));
+  const talked = all.filter((c) => last(c) >= 0).sort((a, b) => last(b) - last(a)), rest = all.filter((c) => !talked.includes(c));
+  const item = (c, line) => `<button data-act="chatWith" data-id="${c.id}" data-find="${esc(`${c.name} ${c.role} ${c.about}`.toLowerCase())}" aria-pressed="${c === now}">${avatar(c.name)}<span><b>${esc(c.name)}</b><span>${line}</span></span>${askers().some((p) => p.id === c.id) ? '<i class="dot" title="รอคำตอบ"></i>' : ''}</button>`;
+  const group = (title, list, line) => (list.length ? `<div class="group"><h2>${title}</h2>${list.map((c) => item(c, line(c))).join('')}</div>` : '');
+  return `<h1>${wait ? `${wait} คนรอคำตอบ` : 'ข้อความ'}</h1><div class="inbox ${now ? 'open' : ''}"><div class="people"><form class="find" data-form="find" data-id="chat" role="search"><input type="search" name="q" autocomplete="off" aria-label="ค้นหาคนที่อยากทัก" placeholder="ค้นหาชื่อ ฝ่าย หรือเรื่อง"></form>
+    ${group('คุยล่าสุด', talked, (c) => { const m = db.chats[last(c)]; return `${m.from === me.user ? 'คุณ: ' : ''}${esc(m.text)}`; })}${group(talked.length ? 'ทักคนอื่น' : 'ทักใครก็ได้', rest, (c) => `${esc(c.role)} · ${c.about}`)}<p class="empty none" role="status" hidden>ไม่พบใครตรงกับที่ค้นหา</p></div>
+    <div class="talk">${now ? thread(now) : `<section class="card pick">${empty('เลือกคนที่อยากคุยด้วยจากรายชื่อ ข้อความเห็นเฉพาะคุณกับคนนั้น')}</section>`}${extra}</div></div>`;
 }
 
 // ---------- HR ----------
@@ -322,9 +343,9 @@ function hrMore(all) {
 // กรองโดยซ่อนแถว ไม่วาดหน้าใหม่ จึงพิมพ์ต่อได้ลื่น
 function applyFind() {
   const f = document.querySelector('.find'); if (!f) return;
-  const q = f.elements.q.value.trim().toLowerCase(), show = f.elements.show.value;
+  const q = f.elements.q.value.trim().toLowerCase(), show = f.elements.show?.value || 'all';
   const rows = [...document.querySelectorAll('[data-find]')];
-  rows.forEach((el) => { el.hidden = !(el.dataset.find.includes(q) && (show === 'all' || el.dataset.tags.split(' ').includes(show))); });
+  rows.forEach((el) => { el.hidden = !(el.dataset.find.includes(q) && (show === 'all' || (el.dataset.tags || '').split(' ').includes(show))); });
   document.querySelector('.none').hidden = rows.some((el) => !el.hidden);
 }
 function calendar() {
@@ -416,13 +437,13 @@ function managerEvaluate() {
 // ---------- โครงหน้า ----------
 function shell(content) {
   const r = role(), n = unread();
-  const count = { review: r === 'hr' ? db.people.reduce((a, p) => a + L.DOCS.filter((d) => L.docState(p, d) === 'sent').length, 0) : 0, chat: r !== 'newhire' ? db.people.filter(L.waiting).length : 0 };
+  const count = { review: r === 'hr' ? db.people.reduce((a, p) => a + L.DOCS.filter((d) => L.docState(p, d) === 'sent').length, 0) : 0, chat: askers().length };
   const sub = r === 'newhire' ? person(me.user).position : STAFF[me.user][1];
   const wide = (r === 'newhire' && me.page === 'home') || (r === 'hr' && me.page === 'home');
   return `<div class="shell ${wide ? 'tall' : ''}"><header><img src="logo.svg" alt="SUPALAI" width="150" height="34"><nav aria-label="เมนู">${Object.entries(PAGES[r]).map(([k, v]) => `<button data-act="page" data-page="${k}" ${k === me.page ? 'aria-current="page"' : ''}>${svg(NAV_ICONS[k])}<span>${v}</span>${count[k] ? `<em>${count[k]}</em>` : ''}</button>`).join('')}</nav>
       <button class="round" data-act="bell" aria-expanded="${bell}" aria-label="การแจ้งเตือน ${n} รายการใหม่">${svg(NAV_ICONS.bell)}${n ? `<em>${n}</em>` : ''}</button>
       <button class="user" data-act="menu" aria-expanded="${menu}">${avatar(myName())}<span><b>${esc(myName())}</b><span>${esc(sub)}</span></span></button>
-      ${bell ? `<div class="pop"><h2>การแจ้งเตือน</h2>${myEvents().slice(0, 8).map((e) => `<button data-act="page" data-page="${e.page}"><b>${esc(e.text)}</b><span>${date(e.on)}</span></button>`).join('') || empty('ยังไม่มีการแจ้งเตือน')}</div>` : ''}
+      ${bell ? `<div class="pop"><h2>การแจ้งเตือน</h2>${myEvents().slice(0, 8).map((e) => `<button data-act="page" data-page="${e.page}" ${e.chat ? `data-id="${e.chat}"` : ''}><b>${esc(e.text)}</b><span>${date(e.on)}</span></button>`).join('') || empty('ยังไม่มีการแจ้งเตือน')}</div>` : ''}
       ${menu ? '<div class="pop menu"><button data-act="presenter">เครื่องมือนำเสนอ (F2)</button><button data-act="logout">ออกจากระบบ</button></div>' : ''}</header>
     <main><p class="today">${new Date(db.today).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</p>${content}</main><footer>ใช้ข้อมูลสมมติ ไม่ใช่ระบบทางการของ<span class="nb">ศุภาลัย</span></footer></div>`;
 }
@@ -439,9 +460,9 @@ let presenterBase = null;
 
 const VIEWS = {
   newhire: () => (hire[me.page] || hire.home)(person(me.user)),
-  hr: () => (me.page === 'chat' ? staffChat() : me.page === 'review' ? hrReview() : me.page === 'add' ? hrAdd() : person(me.open) ? hrPerson(person(me.open)) : hrHome()),
-  buddy: () => (me.page === 'chat' ? staffChat() : team()), team,
-  manager: () => (me.page === 'evaluate' ? managerEvaluate() : managerHome()),
+  hr: () => (me.page === 'chat' ? chatPage() : me.page === 'review' ? hrReview() : me.page === 'add' ? hrAdd() : person(me.open) ? hrPerson(person(me.open)) : hrHome()),
+  team: () => (me.page === 'chat' ? chatPage() : team()),
+  manager: () => (me.page === 'chat' ? chatPage() : me.page === 'evaluate' ? managerEvaluate() : managerHome()),
 };
 
 // วาดหน้าใหม่โดยไม่ทำให้ข้อความที่กำลังพิมพ์หาย แม้ข้อมูลเปลี่ยนมาจากอีกแท็บ (หน้าเข้าสู่ระบบเก็บค่าไว้ใน gate แล้ว)
@@ -494,7 +515,7 @@ const actions = {
   showPass: () => { gate.show = !gate.show; render(); $('pass').focus(); },
   logout: () => { gate = freshGate(); me = { user: null, page: 'home', open: null }; menu = false; strokes = []; scrollTo(0, 0); },
   more: () => $('more').scrollIntoView({ behavior: calm() }), top: () => scrollTo({ top: 0, behavior: calm() }),
-  page: (d) => open(d.page), open: (d) => open('home', d.id), chatWith: (d) => open('chat', d.id),
+  page: (d) => open(d.page, d.id), open: (d) => open('home', d.id), chatWith: (d) => open('chat', d.id),
   bell: () => { bell = !bell; menu = false; if (bell) db.read = { ...db.read, [me.user]: db.events.at(-1)?.n || 0 }; },
   menu: () => { menu = !menu; bell = false; },
   presenter: () => { presenter = !presenter; menu = false; },
@@ -507,10 +528,10 @@ const actions = {
   nudge: (d) => {
     const p = person(d.id), t = task(p, d.key);
     db.people = L.nudge(db.people, d.id, d.key);
-    notify(ownerId(p, t), `HR ขอให้รีบ: ${t.title}${t.owner === 'newhire' ? '' : ` (${p.name})`}`, pageOf(t)); toast('ส่งการเตือนแล้ว');
+    notify(ownerId(p, t), `HR ขอให้รีบ: ${t.title}${t.owner === 'newhire' ? '' : ` (${p.name})`}`, pageOf(t), false, chatFor(p, t)); toast('ส่งการเตือนแล้ว');
   },
   editProfile: () => { editing = true; },
-  mood: (d) => { db.people = L.setMood(db.people, me.user, Number(d.stage), Number(d.mood)); if (d.mood === '0') notify('hr', `${myName()} กำลังกังวล ลองทักไปคุย`, 'chat'); toast('บันทึกแล้ว'); },
+  mood: (d) => { db.people = L.setMood(db.people, me.user, Number(d.stage), Number(d.mood)); if (d.mood === '0') notify('hr', `${myName()} กำลังกังวล ลองทักไปคุย`, 'chat', false, me.user); toast('บันทึกแล้ว'); },
   lesson: (d) => open('learn', Number(d.i)),
   quiz: (d) => {
     if (Number(d.i) !== LESSON[me.open].ok) return toast('ยังไม่ใช่ ลองอ่านอีกครั้งแล้วตอบใหม่');
@@ -551,10 +572,9 @@ const forms = {
     notify('hr', `${myName()} เซ็นสัญญาแล้ว`); toast('เซ็นสัญญาแล้ว'); return true;
   },
   say: (d, v) => {
-    const p = person(d.id), from = role() === 'newhire' ? 'newhire' : me.user, text = v.text.trim();
-    if (!text) return false;
-    db.people = L.say(db.people, d.id, from, text, db.today);
-    (from === 'newhire' ? ['hr', 'buddy'] : [p.id]).forEach((to) => notify(to, `${myName()}: ${text.slice(0, 60)}`, 'chat')); return true;
+    const text = v.text.trim(); if (!text || !contact(d.id)) return false;
+    db = { ...db, ...L.say(db, me.user, d.id, text, db.today) };
+    notify(d.id, `${myName()}: ${text.slice(0, 60)}`, 'chat', false, me.user); return true;
   },
   return: (d, v) => {
     const reason = v.reason.trim(); if (!reason) return false;
